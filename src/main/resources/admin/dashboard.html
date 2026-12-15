@@ -60,8 +60,16 @@
     <div class="brand" style="width:fit-content;margin-bottom:14px"><span class="dot"></span>Mintara Cloud Control</div>
     <h2 style="margin:0 0 6px">Secure Admin Sign-In</h2>
     <p style="margin:0 0 14px;color:var(--mut);font-size:13px">Verified domain: <b>{{ADMIN_DOMAIN}}</b> • API endpoint: <code>/api/v1</code></p>
-    <div class="field"><label>Admin Bootstrap Token</label><input id="tok" type="password" placeholder="MINTARA_ADMIN_BOOTSTRAP_TOKEN"/></div>
-    <button style="width:100%" onclick="doLogin()">Unlock Dashboard</button>
+    <div id="stepToken">
+      <div class="field"><label>Admin Bootstrap Token</label><input id="tok" type="password" placeholder="MINTARA_ADMIN_BOOTSTRAP_TOKEN"/></div>
+      <button style="width:100%" onclick="doLogin()">Unlock Dashboard</button>
+    </div>
+    <div id="stepOtp" class="hidden">
+      <p id="otpPrompt" style="margin:0 0 10px;color:var(--lime-fg);font-size:13px"></p>
+      <div class="field"><label>6-Digit Email Verification Code</label><input id="otpCode" type="text" inputmode="numeric" maxlength="6" placeholder="123456"/></div>
+      <button style="width:100%;margin-bottom:8px" onclick="doVerify2fa()">Verify 2FA Code</button>
+      <button class="sec" style="width:100%" onclick="resetLogin()">Back</button>
+    </div>
     <div id="loginErr" class="err"></div>
   </div>
 
@@ -148,11 +156,36 @@
 
 <script>
 let snap = null;
+let pendingAdminChallenge = null;
 const mb = b => (b / (1024*1024)).toFixed(1) + ' MB';
+function resetLogin(){
+  pendingAdminChallenge = null;
+  document.getElementById('stepOtp').classList.add('hidden');
+  document.getElementById('stepToken').classList.remove('hidden');
+  document.getElementById('loginErr').textContent='';
+}
 async function doLogin(){
   document.getElementById('loginErr').textContent='';
   const r = await fetch('/api/v1/admin/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({adminToken:document.getElementById('tok').value})});
-  if(!r.ok){document.getElementById('loginErr').textContent='Invalid admin token or unauthorized host.';return;}
+  const data = await r.json().catch(()=>({}));
+  if(r.status===202 && data.requiresEmail2fa){
+    pendingAdminChallenge = data.challengeId;
+    document.getElementById('otpPrompt').textContent = 'Enter the 6-digit code emailed to ' + data.emailMasked;
+    document.getElementById('stepToken').classList.add('hidden');
+    document.getElementById('stepOtp').classList.remove('hidden');
+    return;
+  }
+  if(!r.ok){document.getElementById('loginErr').textContent = data.error || 'Invalid admin token or unauthorized host.';return;}
+  document.getElementById('loginView').classList.add('hidden');
+  document.getElementById('dashView').classList.remove('hidden');
+  loadOverview();
+}
+async function doVerify2fa(){
+  document.getElementById('loginErr').textContent='';
+  const r = await fetch('/api/v1/admin/verify-2fa',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({challengeId:pendingAdminChallenge,code:document.getElementById('otpCode').value})});
+  const data = await r.json().catch(()=>({}));
+  if(!r.ok){document.getElementById('loginErr').textContent = data.error || 'Invalid 2FA code.';return;}
+  resetLogin();
   document.getElementById('loginView').classList.add('hidden');
   document.getElementById('dashView').classList.remove('hidden');
   loadOverview();

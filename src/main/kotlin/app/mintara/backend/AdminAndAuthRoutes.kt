@@ -18,34 +18,106 @@ import java.util.concurrent.ConcurrentHashMap
 
 private const val ADMIN_COOKIE_NAME = "mintara_admin_session"
 
-internal fun Route.registerAuthRoutes(store: TenantIsolatedStore) {
+internal fun Route.registerAuthRoutes(
+    store: TenantIsolatedStore,
+    config: BackendConfig,
+    twoFactor: EmailTwoFactorManager,
+) {
     post("/api/v1/auth/register") {
-        val req = call.receive<AuthRegisterRequest>()
-        val email = req.email.trim().lowercase()
-        if (!email.contains("@") || req.password.length < 8) {
-            return@post call.respond(
-                HttpStatusCode.BadRequest,
-                mapOf("error" to "Valid email and password (8+ chars) required"),
-            )
-        }
-        val session = store.registerAccount(email, req.password, req.region.ifBlank { "EU" })
-            ?: return@post call.respond(HttpStatusCode.Conflict, mapOf("error" to "Account already exists"))
-        call.respond(HttpStatusCode.Created, session)
+        handleRegister(call, store, config, twoFactor)
     }
-
     post("/api/v1/auth/login") {
-        val req = call.receive<AuthLoginRequest>()
-        val session = store.authenticateAccount(req.email.trim().lowercase(), req.password)
-            ?: return@post call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "Invalid email, password, or suspended account"))
-        call.respond(HttpStatusCode.OK, session)
+        handleLogin(call, store, config, twoFactor)
     }
-
+    post("/api/v1/auth/verify-2fa") {
+        val req = call.receive<VerifyEmail2faRequest>()
+        when (val result = twoFactor.verifyChallenge(TwoFactorScope.ACCOUNT_AUTH, req.challengeId, req.code)) {
+            is OtpVerifyResult.Rejected -> call.respond(HttpStatusCode.Unauthorized, mapOf("error" to result.reason))
+            is OtpVerifyResult.Verified -> {
+                val session = store.issueSessionForTenant(result.subjectId)
+                    ?: return@post call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "Account unavailable"))
+                call.respond(HttpStatusCode.OK, session)
+            }
+        }
+    }
     get("/api/v1/auth/me") {
         val tenantId = store.resolveTenant(call.request.header("Authorization"))
             ?: return@get call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "Authentication required"))
         val summary = store.getAccountSummary(tenantId)
             ?: return@get call.respond(HttpStatusCode.NotFound, mapOf("error" to "Account not found"))
         call.respond(HttpStatusCode.OK, summary)
+    }
+}
+
+private suspend fun handleRegister(
+    call: ApplicationCall,
+    store: TenantIsolatedStore,
+    config: BackendConfig,
+    twoFactor: EmailTwoFactorManager,
+) {
+    val req = call.receive<AuthRegisterRequest>()
+    val email = req.email.trim().lowercase()
+    if (!email.contains("@") || req.password.length < 8) {
+        call.respond(HttpStatusCode.BadRequest, mapOf("error" to "Valid email and password (8+ chars) required"))
+        return
+    }
+    if (!config.requireEmail2fa) {
+        val session = store.registerAccount(email, req.password, req.region.ifBlank { "EU" })
+        if (session == null) {
+            call.respond(HttpStatusCode.Conflict, mapOf("error" to "Account already exists"))
+        } else {
+            call.respond(HttpStatusCode.Created, session)
+        }
+        return
+    }
+    if (!twoFactor.isDeliveryConfigured) {
+        call.respond(HttpStatusCode.ServiceUnavailable, mapOf("error" to "Email 2FA is required, but server SMTP is not configured."))
+        return
+    }
+    val tenantId = store.createAccountOnly(email, req.password, req.region.ifBlank { "EU" })
+        ?: return call.respond(HttpStatusCode.Conflict, mapOf("error" to "Account already exists"))
+    respondWith2faChallenge(call, twoFactor, tenantId, email, "account sign-up")
+}
+
+private suspend fun handleLogin(
+    call: ApplicationCall,
+    store: TenantIsolatedStore,
+    config: BackendConfig,
+    twoFactor: EmailTwoFactorManager,
+) {
+    val req = call.receive<AuthLoginRequest>()
+    val email = req.email.trim().lowercase()
+    if (!config.requireEmail2fa) {
+        val session = store.authenticateAccount(email, req.password)
+        if (session == null) {
+            call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "Invalid email, password, or suspended account"))
+        } else {
+            call.respond(HttpStatusCode.OK, session)
+        }
+        return
+    }
+    if (!twoFactor.isDeliveryConfigured) {
+        call.respond(HttpStatusCode.ServiceUnavailable, mapOf("error" to "Email 2FA is required, but server SMTP is not configured."))
+        return
+    }
+    val tenantId = store.verifyPasswordForTenant(email, req.password)
+        ?: return call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "Invalid email, password, or suspended account"))
+    respondWith2faChallenge(call, twoFactor, tenantId, email, "sign-in")
+}
+
+private suspend fun respondWith2faChallenge(
+    call: ApplicationCall,
+    twoFactor: EmailTwoFactorManager,
+    tenantId: String,
+    email: String,
+    purpose: String,
+) {
+    runCatching {
+        twoFactor.issueChallenge(TwoFactorScope.ACCOUNT_AUTH, tenantId, email, purpose)
+    }.onSuccess { challenge ->
+        call.respond(HttpStatusCode.Accepted, challenge)
+    }.onFailure { ex ->
+        call.respond(HttpStatusCode.BadGateway, mapOf("error" to "Failed to send 2FA email: ${ex.message}"))
     }
 }
 
@@ -110,6 +182,7 @@ internal fun Route.registerFeatureQuotaRoutes(store: TenantIsolatedStore) {
 internal fun Route.registerAdminDashboardRoutes(
     store: TenantIsolatedStore,
     config: BackendConfig,
+    twoFactor: EmailTwoFactorManager,
 ) {
     val adminSessions = ConcurrentHashMap<String, Long>()
 
@@ -136,20 +209,40 @@ internal fun Route.registerAdminDashboardRoutes(
         if (!valid) {
             return@post call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "Invalid admin credentials"))
         }
-        val sessionId = BackendIdGenerator.randomHexToken(32)
-        adminSessions[sessionId] = System.currentTimeMillis()
-        val isHttps = call.request.header("X-Forwarded-Proto").equals("https", ignoreCase = true)
-        call.response.cookies.append(
-            Cookie(
-                name = ADMIN_COOKIE_NAME,
-                value = sessionId,
-                httpOnly = true,
-                secure = isHttps,
-                path = "/",
-                extensions = mapOf("SameSite" to "Strict"),
-            ),
-        )
+        val adminEmail = config.adminEmail
+        if (config.requireEmail2fa && !adminEmail.isNullOrBlank()) {
+            if (!twoFactor.isDeliveryConfigured) {
+                return@post call.respond(
+                    HttpStatusCode.ServiceUnavailable,
+                    mapOf("error" to "Admin Email 2FA requires SMTP_HOST, SMTP_USER, SMTP_PASS, and SMTP_FROM in .env."),
+                )
+            }
+            val challenge = runCatching {
+                twoFactor.issueChallenge(TwoFactorScope.ADMIN_DASHBOARD, "admin", adminEmail, "admin dashboard login")
+            }.getOrElse { ex ->
+                return@post call.respond(
+                    HttpStatusCode.BadGateway,
+                    mapOf("error" to "Failed to send admin 2FA email: ${ex.message}"),
+                )
+            }
+            return@post call.respond(HttpStatusCode.Accepted, challenge)
+        }
+        issueAdminCookie(call, adminSessions)
         call.respond(HttpStatusCode.OK, mapOf("status" to "authenticated", "domain" to config.adminDomain))
+    }
+
+    post("/api/v1/admin/verify-2fa") {
+        if (!isAllowedAdminHost(call, config)) {
+            return@post call.respond(HttpStatusCode.Forbidden, mapOf("error" to "Unauthorized admin host"))
+        }
+        val req = call.receive<VerifyEmail2faRequest>()
+        when (val result = twoFactor.verifyChallenge(TwoFactorScope.ADMIN_DASHBOARD, req.challengeId, req.code)) {
+            is OtpVerifyResult.Rejected -> call.respond(HttpStatusCode.Unauthorized, mapOf("error" to result.reason))
+            is OtpVerifyResult.Verified -> {
+                issueAdminCookie(call, adminSessions)
+                call.respond(HttpStatusCode.OK, mapOf("status" to "authenticated", "domain" to config.adminDomain))
+            }
+        }
     }
 
     post("/api/v1/admin/logout") {
@@ -175,6 +268,25 @@ internal fun Route.registerAdminDashboardRoutes(
             ?: return@patch call.respond(HttpStatusCode.NotFound, mapOf("error" to "Account not found"))
         call.respond(HttpStatusCode.OK, updated)
     }
+}
+
+private fun issueAdminCookie(
+    call: ApplicationCall,
+    adminSessions: ConcurrentHashMap<String, Long>,
+) {
+    val sessionId = BackendIdGenerator.randomHexToken(32)
+    adminSessions[sessionId] = System.currentTimeMillis()
+    val isHttps = call.request.header("X-Forwarded-Proto").equals("https", ignoreCase = true)
+    call.response.cookies.append(
+        Cookie(
+            name = ADMIN_COOKIE_NAME,
+            value = sessionId,
+            httpOnly = true,
+            secure = isHttps,
+            path = "/",
+            extensions = mapOf("SameSite" to "Strict"),
+        ),
+    )
 }
 
 private fun isAllowedAdminHost(call: ApplicationCall, config: BackendConfig): Boolean {

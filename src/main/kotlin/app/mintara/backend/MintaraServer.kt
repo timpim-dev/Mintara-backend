@@ -86,11 +86,11 @@ class TenantIsolatedStore {
         }
     }
 
-    fun registerAccount(email: String, password: String, region: String): AuthSessionResponse? {
+    fun createAccountOnly(email: String, password: String, region: String): String? {
         val tenantId = BackendIdGenerator.newUuid()
         if (tenantIdByEmail.putIfAbsent(email, tenantId) != null) return null
         val now = System.currentTimeMillis()
-        val account = StoredAccount(
+        accountsByTenant[tenantId] = StoredAccount(
             tenantId = tenantId,
             email = email,
             passwordHash = PasswordHasher.hash(password),
@@ -99,23 +99,19 @@ class TenantIsolatedStore {
             createdAtUtc = now,
             lastActiveUtc = now,
         )
-        accountsByTenant[tenantId] = account
-        val token = BackendIdGenerator.randomHexToken(32)
-        validTokens[token] = tenantId
-        return AuthSessionResponse(
-            accessToken = token,
-            tenantId = tenantId,
-            email = email,
-            planTier = account.planTier,
-            limits = account.effectiveLimits(),
-            storageUsedBytes = account.storageUsedBytes,
-        )
+        return tenantId
     }
 
-    fun authenticateAccount(email: String, password: String): AuthSessionResponse? {
+    fun verifyPasswordForTenant(email: String, password: String): String? {
         val tenantId = tenantIdByEmail[email] ?: return null
         val account = accountsByTenant[tenantId] ?: return null
         if (account.suspended || !PasswordHasher.verify(password, account.passwordHash)) return null
+        return tenantId
+    }
+
+    fun issueSessionForTenant(tenantId: String): AuthSessionResponse? {
+        val account = accountsByTenant[tenantId] ?: return null
+        if (account.suspended) return null
         account.lastActiveUtc = System.currentTimeMillis()
         val token = BackendIdGenerator.randomHexToken(32)
         validTokens[token] = tenantId
@@ -127,6 +123,16 @@ class TenantIsolatedStore {
             limits = account.effectiveLimits(),
             storageUsedBytes = account.storageUsedBytes,
         )
+    }
+
+    fun registerAccount(email: String, password: String, region: String): AuthSessionResponse? {
+        val tenantId = createAccountOnly(email, password, region) ?: return null
+        return issueSessionForTenant(tenantId)
+    }
+
+    fun authenticateAccount(email: String, password: String): AuthSessionResponse? {
+        val tenantId = verifyPasswordForTenant(email, password) ?: return null
+        return issueSessionForTenant(tenantId)
     }
 
     fun limitsForTenant(tenantId: String): AccountQuotaLimits =
@@ -313,6 +319,7 @@ class TenantIsolatedStore {
 fun Application.configureMintaraBackend(
     config: BackendConfig,
     store: TenantIsolatedStore = TenantIsolatedStore(),
+    emailOtpSender: EmailOtpSender? = config.smtpConfig?.let { SmtpEmailOtpSender(it) },
 ) {
     install(ContentNegotiation) {
         json(Json { ignoreUnknownKeys = true; encodeDefaults = true })
@@ -329,6 +336,7 @@ fun Application.configureMintaraBackend(
     }
 
     val webhookVerifier = config.webhookSigningSecret?.let { WebhookSignatureVerifier(it) }
+    val twoFactorManager = EmailTwoFactorManager(emailOtpSender)
     val activeDbName = config.databaseProvider?.kind?.envName ?: "postgres"
 
     routing {
@@ -367,9 +375,9 @@ fun Application.configureMintaraBackend(
                 ),
             )
         }
-        registerAuthRoutes(store)
+        registerAuthRoutes(store, config, twoFactorManager)
         registerFeatureQuotaRoutes(store)
-        registerAdminDashboardRoutes(store, config)
+        registerAdminDashboardRoutes(store, config, twoFactorManager)
         registerSyncRoutes(store)
         registerPublicLinkRoutes(store, config)
         registerWebhookRoutes(webhookVerifier)
