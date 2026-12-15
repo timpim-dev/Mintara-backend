@@ -1,0 +1,27 @@
+[
+  {
+    "name": "mintara_sync_operations",
+    "type": "base",
+    "schema": [
+      { "name": "tenant_id", "type": "text", "required": true },
+      { "name": "operation_id", "type": "text", "required": true },
+      { "name": "device_id", "type": "text", "required": true },
+      { "name": "entity_type", "type": "text", "required": true },
+      { "name": "entity_id", "type": "text", "required": true },
+      { "name": "server_version", "type": "number", "required": true },
+      { "name": "payload_json", "type": "json", "required": true }
+    ]
+  },
+  {
+    "name": "mintara_public_links",
+    "type": "base",
+    "schema": [
+      { "name": "tenant_id", "type": "text", "required": true },
+      { "name": "token_hash", "type": "text", "required": true },
+      { "name": "public_parameters_json", "type": "json", "required": true },
+      { "name": "max_requests", "type": "number", "required": true },
+      { "name": "request_count", "type": "number", "required": false },
+      { "name": "revoked", "type": "bool", "required": false }
+    ]
+  }
+]
