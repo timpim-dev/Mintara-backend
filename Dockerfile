@@ -1,4 +1,3 @@
-# syntax=docker/dockerfile:1
 # Mintara Official & Self-Hosted Backend Image
 # Build official image with your locally minted 64-bit encrypted tag (never pass MINTARA_OFFICIAL_KEY as build-arg!):
 #   docker build \
