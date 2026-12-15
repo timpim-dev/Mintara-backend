@@ -64,7 +64,7 @@ services:
       - mintara_internal
 
   backend:
-    image: ${MINTARA_IMAGE:-ghcr.io/timpim-dev/mintara-backend}:${MINTARA_IMAGE_TAG:-official}
+    image: ${MINTARA_IMAGE:-felix74000/mintara-backend}:${MINTARA_IMAGE_TAG:-official}
     build:
       context: .
       dockerfile: Dockerfile
@@ -115,7 +115,7 @@ services:
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
       DISCORD_WEBHOOK_URL: ${DISCORD_WEBHOOK_URL:-}
     ports:
-      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:${MINTARA_HOST_PORT:-18473}:8080"
     volumes:
       - mintara_uploads:/var/lib/mintara/uploads
     read_only: true
