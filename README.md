@@ -1,41 +1,30 @@
 # Mintara Backend
 
-Tenant-isolated Ktor 3 backend for [Mintara](https://github.com/timpim-dev/Mintara-app), supporting **PostgreSQL**, **MySQL**, **Supabase**, **Firebase**, and **PocketBase**, plus a cryptographically secured **64-bit encrypted official image tag** (`:official`).
+Tenant-isolated Ktor 3 backend for [Mintara](https://github.com/timpim-dev/Mintara-app), supporting **PostgreSQL**, **MySQL**, **Supabase**, **Firebase**, and **PocketBase**, plus a cryptographically secured **64-bit encrypted official image tag** (`:official`) and a lite M3 Expressive **Admin Dashboard** at `/` (`cloud-minitra.felixx.dev`).
 
-## Database Providers (Configured via `docker-compose.yml` + `.env`)
+## One-Command Deploy (Safe Non-Conflicting Port `18473`)
 
-Copy `.env.example` to `.env` (`chmod 600 .env`) and choose your database backend:
-
-| Provider | `MINTARA_DB_PROVIDER` | `COMPOSE_PROFILES` |
-| --- | --- | --- |
-| PostgreSQL (default) | `postgres` | `postgres` |
-| MySQL 8 | `mysql` | `mysql` |
-| PocketBase | `pocketbase` | `pocketbase` |
-| Supabase | `supabase` | *(empty)* |
-| Firebase / Firestore | `firebase` | *(empty)* |
+Pulls `felix74000/mintara-backend:official`, generates strong secrets (`chmod 600 .env`), keeps the database strictly internal to the Docker network (zero common ports opened), and binds the backend only to `127.0.0.1:18473` for your reverse proxy:
 
 ```bash
-docker compose --env-file .env up -d --build
+curl -fsSL https://raw.githubusercontent.com/timpim-dev/Mintara-backend/main/scripts/deploy-mintara.sh | bash
 ```
 
-## Official Docker Image (`:official`) & 64-Bit Encrypted Tag
+Optional environment overrides (pass before `bash`):
+- `MINTARA_DB_PROVIDER=postgres` (default — recommended) | `mysql` | `pocketbase` | `supabase` | `firebase`
+- `MINTARA_HOST_PORT=18473` (change to any free localhost port)
+- `MINTARA_ADMIN_DOMAIN=cloud-minitra.felixx.dev`
+- `MINTARA_OFFICIAL_TAG`, `MINTARA_OFFICIAL_ENVELOPE`, `MINTARA_OFFICIAL_KEY` (enables strict AES-256-GCM 64-bit official verification)
 
-Mint your unique AES-256-GCM authenticated 64-bit official tag locally (never commit keys):
+## Database Providers
 
-```bash
-./scripts/generate-official-tag.sh
-```
-
-Build with the `:official` tag and public 64-bit label:
-
-```bash
-docker build \
-  --build-arg MINTARA_IMAGE_TAG=official \
-  --build-arg MINTARA_OFFICIAL_TAG="MINTARA-OFFICIAL-XXXXXXXXXXXXXXXX" \
-  -t ghcr.io/timpim-dev/mintara-backend:official .
-```
-
-Set `MINTARA_REQUIRE_OFFICIAL=true` alongside `MINTARA_OFFICIAL_KEY`, `MINTARA_OFFICIAL_TAG`, and `MINTARA_OFFICIAL_ENVELOPE` in your server `.env` so official deployments verify the 64-bit tag in constant time and expose `X-Mintara-Official-Tag` + `officialVerified: true` on `/health` and `/api/v1/capabilities`.
+| Provider | `MINTARA_DB_PROVIDER` | `COMPOSE_PROFILES` | Best For |
+| --- | --- | --- | --- |
+| **PostgreSQL** *(Recommended)* | `postgres` | `postgres` | ACID financial ledgers, `JSONB` sync, zero vendor lock-in |
+| MySQL 8 | `mysql` | `mysql` | Teams already operating MySQL |
+| PocketBase | `pocketbase` | `pocketbase` | Ultra-light single-file SQLite + built-in admin |
+| Supabase | `supabase` | *(empty)* | Managed Postgres without hosting a DB container |
+| Firebase / Firestore | `firebase` | *(empty)* | Google Cloud / Firestore environments |
 
 ## Local Tests
 
