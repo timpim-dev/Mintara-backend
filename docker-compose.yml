@@ -115,7 +115,7 @@ services:
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
       DISCORD_WEBHOOK_URL: ${DISCORD_WEBHOOK_URL:-}
     ports:
-      - "127.0.0.1:${MINTARA_HOST_PORT:-18473}:8080"
+      - "${MINTARA_BIND_ADDR:-0.0.0.0}:${MINTARA_HOST_PORT:-18473}:8080"
     volumes:
       - mintara_uploads:/var/lib/mintara/uploads
     read_only: true
