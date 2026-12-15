@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>Mintara Cloud Control • {{ADMIN_DOMAIN}}</title>
+<style>
+  :root{
+    --bg:#131510;--surf:#1b1e16;--surf2:#24281e;--txt:#eef2e5;--mut:#9fa892;
+    --lime:#a8d56b;--lime-bg:#235205;--lime-fg:#d9f7a3;
+    --blue-bg:#064c8c;--blue-fg:#eaf4ff;--rust-bg:#8b3100;--rust-fg:#ffede4;
+    --plum-bg:#5d1384;--plum-fg:#f7d8ff;--err:#ffb4ab;--rad:26px;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--txt);font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;overflow-x:hidden}
+  .ambient{position:fixed;inset:0;pointer-events:none;z-index:0;overflow:hidden}
+  .shape{position:absolute;border-radius:42% 58% 49% 51%/46% 42% 58% 54%;background:#a8d56b;opacity:.045;animation:spin 64s linear infinite}
+  .s1{width:380px;height:380px;top:-90px;right:-70px}
+  .s2{width:300px;height:300px;bottom:-60px;left:-70px;background:#74b9ff;opacity:.035;animation-duration:84s;animation-direction:reverse}
+  @keyframes spin{from{transform:rotate(0)}to{transform:rotate(360deg)}}
+  .wrap{position:relative;z-index:1;max-width:1160px;margin:0 auto;padding:18px 16px 48px}
+  .topbar{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;margin-bottom:16px}
+  .brand{display:flex;align-items:center;gap:10px;background:var(--surf);padding:8px 16px;border-radius:999px;font-weight:800}
+  .dot{width:12px;height:12px;border-radius:50%;background:var(--lime)}
+  .pill{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:999px;background:var(--surf2);color:var(--mut);font-size:12px;font-weight:600}
+  .pill.ok{background:var(--lime-bg);color:var(--lime-fg)}
+  .grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));margin-bottom:14px}
+  .bento{border-radius:var(--rad);padding:18px 20px;display:flex;flex-direction:column;justify-content:space-between;min-height:132px}
+  .bento h2{margin:0;font-size:34px;font-weight:900;letter-spacing:-.5px}
+  .bento .lbl{font-weight:700;margin-top:6px}.bento .sub{font-size:12px;opacity:.82}
+  .lime{background:var(--lime-bg);color:var(--lime-fg)}.blue{background:var(--blue-bg);color:var(--blue-fg)}
+  .rust{background:var(--rust-bg);color:var(--rust-fg)}.plum{background:var(--plum-bg);color:var(--plum-fg)}
+  .card{background:var(--surf);border-radius:var(--rad);padding:18px 20px;margin-bottom:14px}
+  .card h3{margin:0 0 10px;font-size:18px;font-weight:800}
+  .row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+  input,select,button{font:inherit;border-radius:14px;border:1px solid #32382a;background:var(--surf2);color:var(--txt);padding:10px 12px}
+  button{cursor:pointer;font-weight:700;border:none;background:var(--lime);color:#142105}
+  button.sec{background:var(--surf2);color:var(--txt);border:1px solid #394030}
+  button.danger{background:#5c1919;color:#ffdada}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  th,td{text-align:left;padding:10px 8px;border-bottom:1px solid #262b20}
+  th{color:var(--mut);font-weight:700}
+  .bar{height:8px;border-radius:999px;background:#2a3023;overflow:hidden;min-width:90px}
+  .bar>i{display:block;height:100%;background:var(--lime);border-radius:999px}
+  .mapgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px}
+  .region{background:var(--surf2);border-radius:18px;padding:12px 14px}
+  .hidden{display:none!important}
+  .login-box{max-width:420px;margin:9vh auto;background:var(--surf);padding:26px;border-radius:var(--rad)}
+  .modal-bg{position:fixed;inset:0;background:rgba(0,0,0,.68);display:flex;align-items:center;justify-content:center;z-index:20;padding:16px}
+  .modal{background:var(--surf);border-radius:var(--rad);padding:22px;width:100%;max-width:480px;max-height:90vh;overflow:auto}
+  .field{display:flex;flex-direction:column;gap:4px;margin-bottom:10px}
+  .field label{font-size:12px;color:var(--mut);font-weight:600}
+  .err{color:var(--err);font-size:13px;margin-top:6px}
+</style>
+</head>
+<body>
+<div class="ambient"><div class="shape s1"></div><div class="shape s2"></div></div>
+<div class="wrap">
+  <div id="loginView" class="login-box">
+    <div class="brand" style="width:fit-content;margin-bottom:14px"><span class="dot"></span>Mintara Cloud Control</div>
+    <h2 style="margin:0 0 6px">Secure Admin Sign-In</h2>
+    <p style="margin:0 0 14px;color:var(--mut);font-size:13px">Verified domain: <b>{{ADMIN_DOMAIN}}</b> • API endpoint: <code>/api/v1</code></p>
+    <div class="field"><label>Admin Bootstrap Token</label><input id="tok" type="password" placeholder="MINTARA_ADMIN_BOOTSTRAP_TOKEN"/></div>
+    <button style="width:100%" onclick="doLogin()">Unlock Dashboard</button>
+    <div id="loginErr" class="err"></div>
+  </div>
+
+  <div id="dashView" class="hidden">
+    <div class="topbar">
+      <div class="row">
+        <div class="brand"><span class="dot"></span>Mintara Cloud Control</div>
+        <span id="tagPill" class="pill">Checking tag…</span>
+        <span id="dbPill" class="pill">DB: …</span>
+      </div>
+      <div class="row">
+        <button class="sec" onclick="loadOverview()">Refresh</button>
+        <button class="danger" onclick="doLogout()">Sign Out</button>
+      </div>
+    </div>
+
+    <div class="grid">
+      <div class="bento lime"><div><h2 id="kAcc">0</h2><div class="lbl">Accounts</div></div><div id="kPlanSplit" class="sub">0 Free • 0 Pro</div></div>
+      <div class="bento blue"><div><h2 id="kSto">0 MB</h2><div class="lbl">Storage Used</div></div><div id="kStoCap" class="sub">Quota: 0 MB</div></div>
+      <div class="bento plum"><div><h2 id="kLinks">0</h2><div class="lbl">Active Request Links</div></div><div class="sub">Free max 5 • Pro max 50</div></div>
+      <div class="bento rust"><div><h2 id="kComm">0</h2><div class="lbl">Commissions</div></div><div class="sub">Free 10/link • Pro 200/link</div></div>
+    </div>
+
+    <div class="card">
+      <h3>Live Usage Map</h3>
+      <div id="usageMap" class="mapgrid"></div>
+    </div>
+
+    <div class="card">
+      <div class="row" style="justify-content:space-between;margin-bottom:12px">
+        <h3 style="margin:0">Account & Plan Manager</h3>
+        <div class="row">
+          <input id="search" placeholder="Filter email or region…" oninput="renderAccounts()"/>
+          <button onclick="openCreate()">+ Add Account</button>
+        </div>
+      </div>
+      <div style="overflow-x:auto">
+        <table>
+          <thead><tr><th>Account</th><th>Plan</th><th>Storage</th><th>Links / Comm</th><th>Msg / AI / Img</th><th>Action</th></tr></thead>
+          <tbody id="accBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="editModal" class="modal-bg hidden">
+  <div class="modal">
+    <h3 id="emTitle" style="margin-top:0">Edit Account</h3>
+    <input type="hidden" id="emId"/>
+    <div class="field"><label>Plan Tier</label>
+      <select id="emPlan"><option value="FREE">Free</option><option value="PRO_MONTHLY">Pro (Monthly)</option><option value="PRO_YEARLY">Pro (Yearly)</option><option value="SELF_HOSTED">Self-Hosted Pro</option></select>
+    </div>
+    <div class="field"><label>Custom Storage Limit (MB, blank = plan default)</label><input id="emSto" type="number" min="1"/></div>
+    <div class="field"><label>Custom Max Request Links</label><input id="emLinks" type="number" min="1"/></div>
+    <div class="field"><label>Custom Max Commissions / Link</label><input id="emComm" type="number" min="1"/></div>
+    <div class="field"><label>Custom Max Message Chars</label><input id="emChars" type="number" min="50"/></div>
+    <div class="row" style="margin:8px 0">
+      <label><input id="emAi" type="checkbox"/> AI Trade Estimation</label>
+      <label><input id="emImg" type="checkbox"/> Commission Images</label>
+      <label><input id="emSusp" type="checkbox"/> Suspended</label>
+    </div>
+    <div class="row" style="justify-content:flex-end;margin-top:14px">
+      <button class="sec" onclick="closeModal('editModal')">Cancel</button>
+      <button class="sec" onclick="saveEdit(true)">Reset to Plan Defaults</button>
+      <button onclick="saveEdit(false)">Save Changes</button>
+    </div>
+  </div>
+</div>
+
+<div id="createModal" class="modal-bg hidden">
+  <div class="modal">
+    <h3 style="margin-top:0">Provision Account</h3>
+    <div class="field"><label>Email</label><input id="caEmail" type="email"/></div>
+    <div class="field"><label>Temporary Password (min 8 chars)</label><input id="caPass" type="password"/></div>
+    <div class="field"><label>Region</label><select id="caRegion"><option>EU</option><option>NA</option><option>APAC</option><option>LATAM</option></select></div>
+    <div id="caErr" class="err"></div>
+    <div class="row" style="justify-content:flex-end;margin-top:12px">
+      <button class="sec" onclick="closeModal('createModal')">Cancel</button>
+      <button onclick="createAccount()">Create</button>
+    </div>
+  </div>
+</div>
+
+<script>
+let snap = null;
+const mb = b => (b / (1024*1024)).toFixed(1) + ' MB';
+async function doLogin(){
+  document.getElementById('loginErr').textContent='';
+  const r = await fetch('/api/v1/admin/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({adminToken:document.getElementById('tok').value})});
+  if(!r.ok){document.getElementById('loginErr').textContent='Invalid admin token or unauthorized host.';return;}
+  document.getElementById('loginView').classList.add('hidden');
+  document.getElementById('dashView').classList.remove('hidden');
+  loadOverview();
+}
+async function doLogout(){await fetch('/api/v1/admin/logout',{method:'POST'});location.reload();}
+async function loadOverview(){
+  const r = await fetch('/api/v1/admin/overview');
+  if(r.status===401){document.getElementById('dashView').classList.add('hidden');document.getElementById('loginView').classList.remove('hidden');return;}
+  snap = await r.json();
+  document.getElementById('loginView').classList.add('hidden');
+  document.getElementById('dashView').classList.remove('hidden');
+  const id = snap.officialIdentity;
+  const tp = document.getElementById('tagPill');
+  tp.textContent = id.officialVerified ? ('OFFICIAL • ' + id.recognizableTag64) : ('EDITION: ' + id.edition);
+  tp.className = id.officialVerified ? 'pill ok' : 'pill';
+  document.getElementById('dbPill').textContent = 'DB: ' + snap.databaseProvider.toUpperCase();
+  document.getElementById('kAcc').textContent = snap.totalAccounts;
+  document.getElementById('kPlanSplit').textContent = snap.freeAccounts + ' Free • ' + snap.proAccounts + ' Pro/Self-Hosted';
+  document.getElementById('kSto').textContent = mb(snap.totalStorageUsedBytes);
+  document.getElementById('kStoCap').textContent = 'Quota: ' + mb(snap.totalStorageQuotaBytes);
+  document.getElementById('kLinks').textContent = snap.totalActiveLinks;
+  document.getElementById('kComm').textContent = snap.totalCommissions;
+  const um = document.getElementById('usageMap');
+  um.innerHTML = snap.regionUsageMap.length ? snap.regionUsageMap.map(r =>
+    '<div class="region"><b>' + r.region + '</b><div style="font-size:12px;color:var(--mut)">' +
+    r.accountCount + ' accounts • ' + r.activeLinks + ' links</div><div style="margin-top:6px;font-weight:700">' +
+    mb(r.storageUsedBytes) + '</div></div>'
+  ).join('') : '<div style="color:var(--mut)">No accounts provisioned yet.</div>';
+  renderAccounts();
+}
+function renderAccounts(){
+  if(!snap) return;
+  const q = (document.getElementById('search').value||'').toLowerCase();
+  const rows = snap.accounts.filter(a => a.email.toLowerCase().includes(q) || a.region.toLowerCase().includes(q));
+  document.getElementById('accBody').innerHTML = rows.map(a => {
+    const pct = a.effectiveLimits.maxStorageBytes ? Math.min(100, Math.round(100*a.storageUsedBytes/a.effectiveLimits.maxStorageBytes)) : 0;
+    return '<tr><td><b>'+a.email+'</b><div style="font-size:11px;color:var(--mut)">'+a.region+(a.suspended?' • SUSPENDED':'')+'</div></td>'+
+      '<td><span class="pill '+(a.planTier==='FREE'?'':'ok')+'">'+a.planTier+'</span></td>'+
+      '<td>'+mb(a.storageUsedBytes)+' / '+mb(a.effectiveLimits.maxStorageBytes)+'<div class="bar"><i style="width:'+pct+'%"></i></div></td>'+
+      '<td>'+a.activeLinksCount+'/'+a.effectiveLimits.maxRequestLinks+' links • '+a.totalCommissionsCount+' comm</td>'+
+      '<td>'+a.effectiveLimits.maxMessageChars+'ch • AI:'+(a.effectiveLimits.aiTradeEstimationEnabled?'ON':'OFF')+' • Img:'+(a.effectiveLimits.commissionImagesEnabled?'ON':'OFF')+'</td>'+
+      '<td><button class="sec" onclick="openEdit(\''+a.tenantId+'\')">Edit</button></td></tr>';
+  }).join('') || '<tr><td colspan="6" style="color:var(--mut)">No accounts found.</td></tr>';
+}
+function openEdit(id){
+  const a = snap.accounts.find(x=>x.tenantId===id); if(!a) return;
+  document.getElementById('emId').value = id;
+  document.getElementById('emTitle').textContent = 'Edit ' + a.email;
+  document.getElementById('emPlan').value = a.planTier;
+  document.getElementById('emSto').value = a.customOverrides.maxStorageBytes ? Math.round(a.customOverrides.maxStorageBytes/(1024*1024)) : '';
+  document.getElementById('emLinks').value = a.customOverrides.maxRequestLinks ?? '';
+  document.getElementById('emComm').value = a.customOverrides.maxCommissionsPerLink ?? '';
+  document.getElementById('emChars').value = a.customOverrides.maxMessageChars ?? '';
+  document.getElementById('emAi').checked = a.effectiveLimits.aiTradeEstimationEnabled;
+  document.getElementById('emImg').checked = a.effectiveLimits.commissionImagesEnabled;
+  document.getElementById('emSusp').checked = a.suspended;
+  document.getElementById('editModal').classList.remove('hidden');
+}
+async function saveEdit(reset){
+  const id = document.getElementById('emId').value;
+  const num = el => { const v = document.getElementById(el).value; return v ? Number(v) : null; };
+  const body = reset ? {planTier:document.getElementById('emPlan').value, suspended:document.getElementById('emSusp').checked, clearCustomOverrides:true} : {
+    planTier:document.getElementById('emPlan').value,
+    suspended:document.getElementById('emSusp').checked,
+    customStorageMb:num('emSto'),
+    customMaxLinks:num('emLinks'),
+    customMaxCommissionsPerLink:num('emComm'),
+    customMaxMessageChars:num('emChars'),
+    customAiTradeEstimation:document.getElementById('emAi').checked,
+    customCommissionImages:document.getElementById('emImg').checked
+  };
+  await fetch('/api/v1/admin/accounts/'+id,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  closeModal('editModal'); loadOverview();
+}
+function openCreate(){document.getElementById('caErr').textContent='';document.getElementById('createModal').classList.remove('hidden');}
+async function createAccount(){
+  const r = await fetch('/api/v1/auth/register',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+    email:document.getElementById('caEmail').value,password:document.getElementById('caPass').value,region:document.getElementById('caRegion').value
+  })});
+  if(!r.ok){const e = await r.json(); document.getElementById('caErr').textContent=e.error||'Failed'; return;}
+  closeModal('createModal'); loadOverview();
+}
+function closeModal(id){document.getElementById(id).classList.add('hidden');}
+loadOverview();
+</script>
+</body>
+</html>

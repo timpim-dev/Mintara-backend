@@ -61,8 +61,10 @@ data class SubmissionReceiptResponse(
 )
 
 class TenantIsolatedStore {
-    // Maps bearer token -> tenantId (replaced by JWT/DB session store in production deployment)
+    // Maps bearer token -> tenantId (backed by DB session store in production deployment)
     private val validTokens = ConcurrentHashMap<String, String>()
+    private val accountsByTenant = ConcurrentHashMap<String, StoredAccount>()
+    private val tenantIdByEmail = ConcurrentHashMap<String, String>()
     private val seenSyncOps = ConcurrentHashMap<String, Boolean>()
     private val tenantSyncData = ConcurrentHashMap<String, MutableMap<String, Map<String, String>>>()
     private val publicLinksByHash = ConcurrentHashMap<String, StoredPublicLink>()
@@ -71,6 +73,163 @@ class TenantIsolatedStore {
 
     fun registerToken(token: String, tenantId: String) {
         validTokens[token] = tenantId
+        accountsByTenant.computeIfAbsent(tenantId) {
+            val now = System.currentTimeMillis()
+            StoredAccount(
+                tenantId = tenantId,
+                email = "$tenantId@mintara.local",
+                passwordHash = "",
+                planTier = PlanTier.FREE,
+                createdAtUtc = now,
+                lastActiveUtc = now,
+            )
+        }
+    }
+
+    fun registerAccount(email: String, password: String, region: String): AuthSessionResponse? {
+        val tenantId = BackendIdGenerator.newUuid()
+        if (tenantIdByEmail.putIfAbsent(email, tenantId) != null) return null
+        val now = System.currentTimeMillis()
+        val account = StoredAccount(
+            tenantId = tenantId,
+            email = email,
+            passwordHash = PasswordHasher.hash(password),
+            planTier = PlanTier.FREE,
+            region = region,
+            createdAtUtc = now,
+            lastActiveUtc = now,
+        )
+        accountsByTenant[tenantId] = account
+        val token = BackendIdGenerator.randomHexToken(32)
+        validTokens[token] = tenantId
+        return AuthSessionResponse(
+            accessToken = token,
+            tenantId = tenantId,
+            email = email,
+            planTier = account.planTier,
+            limits = account.effectiveLimits(),
+            storageUsedBytes = account.storageUsedBytes,
+        )
+    }
+
+    fun authenticateAccount(email: String, password: String): AuthSessionResponse? {
+        val tenantId = tenantIdByEmail[email] ?: return null
+        val account = accountsByTenant[tenantId] ?: return null
+        if (account.suspended || !PasswordHasher.verify(password, account.passwordHash)) return null
+        account.lastActiveUtc = System.currentTimeMillis()
+        val token = BackendIdGenerator.randomHexToken(32)
+        validTokens[token] = tenantId
+        return AuthSessionResponse(
+            accessToken = token,
+            tenantId = tenantId,
+            email = account.email,
+            planTier = account.planTier,
+            limits = account.effectiveLimits(),
+            storageUsedBytes = account.storageUsedBytes,
+        )
+    }
+
+    fun limitsForTenant(tenantId: String): AccountQuotaLimits =
+        accountsByTenant[tenantId]?.effectiveLimits() ?: AccountQuotaLimits.defaultsFor(PlanTier.FREE)
+
+    fun activeLinkCountForTenant(tenantId: String): Int =
+        publicLinksById.values.count { it.tenantId == tenantId && !it.revoked }
+
+    fun getAccountSummary(tenantId: String): AccountSummaryView? {
+        val acc = accountsByTenant[tenantId] ?: return null
+        return AccountSummaryView(
+            tenantId = acc.tenantId,
+            email = acc.email,
+            planTier = acc.planTier,
+            region = acc.region,
+            suspended = acc.suspended,
+            storageUsedBytes = acc.storageUsedBytes,
+            activeLinksCount = activeLinkCountForTenant(acc.tenantId),
+            totalCommissionsCount = submissionsByTenant[acc.tenantId]?.size ?: 0,
+            totalMessagesCount = acc.totalMessagesCount,
+            createdAtUtc = acc.createdAtUtc,
+            lastActiveUtc = acc.lastActiveUtc,
+            customOverrides = acc.customOverrides,
+            effectiveLimits = acc.effectiveLimits(),
+        )
+    }
+
+    fun adminUpdateAccount(tenantId: String, req: AdminUpdateAccountRequest): AccountSummaryView? {
+        val acc = accountsByTenant[tenantId] ?: return null
+        req.planTier?.let { acc.planTier = it }
+        req.suspended?.let { acc.suspended = it }
+        acc.customOverrides = if (req.clearCustomOverrides) {
+            CustomAccountOverrides()
+        } else {
+            acc.customOverrides.copy(
+                maxStorageBytes = req.customStorageMb?.let { it * AccountQuotaLimits.BYTES_PER_MB }
+                    ?: acc.customOverrides.maxStorageBytes,
+                maxRequestLinks = req.customMaxLinks ?: acc.customOverrides.maxRequestLinks,
+                maxCommissionsPerLink = req.customMaxCommissionsPerLink ?: acc.customOverrides.maxCommissionsPerLink,
+                maxMessageChars = req.customMaxMessageChars ?: acc.customOverrides.maxMessageChars,
+                aiTradeEstimationEnabled = req.customAiTradeEstimation ?: acc.customOverrides.aiTradeEstimationEnabled,
+                commissionImagesEnabled = req.customCommissionImages ?: acc.customOverrides.commissionImagesEnabled,
+            )
+        }
+        return getAccountSummary(tenantId)
+    }
+
+    fun recordCommissionMessage(
+        tenantId: String,
+        commissionId: String,
+        senderRole: String,
+        body: String,
+    ): CommissionMessageResponse {
+        accountsByTenant[tenantId]?.let {
+            it.totalMessagesCount++
+            it.storageUsedBytes += body.toByteArray(Charsets.UTF_8).size.toLong()
+            it.lastActiveUtc = System.currentTimeMillis()
+        }
+        return CommissionMessageResponse(
+            messageId = BackendIdGenerator.newUuid(),
+            commissionId = commissionId,
+            senderRole = senderRole,
+            body = body,
+            sentAtUtc = System.currentTimeMillis(),
+        )
+    }
+
+    fun canConsumeStorage(tenantId: String, bytesToAdd: Long): Boolean {
+        val acc = accountsByTenant[tenantId] ?: return true
+        return acc.storageUsedBytes + bytesToAdd <= acc.effectiveLimits().maxStorageBytes
+    }
+
+    fun recordStorageBytes(tenantId: String, bytesAdded: Long) {
+        accountsByTenant[tenantId]?.let {
+            it.storageUsedBytes += bytesAdded
+            it.lastActiveUtc = System.currentTimeMillis()
+        }
+    }
+
+    fun buildAdminSnapshot(config: BackendConfig): AdminDashboardSnapshot {
+        val summaries = accountsByTenant.keys.mapNotNull { getAccountSummary(it) }.sortedByDescending { it.lastActiveUtc }
+        val regions = summaries.groupBy { it.region }.map { (region, accs) ->
+            RegionUsageBucket(
+                region = region,
+                accountCount = accs.size,
+                storageUsedBytes = accs.sumOf { it.storageUsedBytes },
+                activeLinks = accs.sumOf { it.activeLinksCount },
+            )
+        }.sortedByDescending { it.accountCount }
+        return AdminDashboardSnapshot(
+            adminDomain = config.adminDomain,
+            databaseProvider = config.databaseProvider?.kind?.envName ?: "postgres",
+            officialIdentity = config.officialIdentity,
+            totalAccounts = summaries.size,
+            freeAccounts = summaries.count { it.planTier == PlanTier.FREE },
+            proAccounts = summaries.count { it.planTier != PlanTier.FREE },
+            totalStorageUsedBytes = summaries.sumOf { it.storageUsedBytes },
+            totalStorageQuotaBytes = summaries.sumOf { it.effectiveLimits.maxStorageBytes },
+            totalActiveLinks = summaries.sumOf { it.activeLinksCount },
+            totalCommissions = summaries.sumOf { it.totalCommissionsCount },
+            regionUsageMap = regions,
+            accounts = summaries,
+        )
     }
 
     fun revokeToken(token: String) {
@@ -80,7 +239,9 @@ class TenantIsolatedStore {
     fun resolveTenant(authHeader: String?): String? {
         if (authHeader == null || !authHeader.startsWith("Bearer ")) return null
         val token = authHeader.removePrefix("Bearer ").trim()
-        return validTokens[token]
+        val tenantId = validTokens[token] ?: return null
+        if (accountsByTenant[tenantId]?.suspended == true) return null
+        return tenantId
     }
 
     fun applySyncPush(tenantId: String, request: BackendSyncPushRequest): BackendSyncPushResponse {
@@ -102,6 +263,10 @@ class TenantIsolatedStore {
         tenantSyncData[tenantId]?.get(entityKey)
 
     fun createPublicLink(tenantId: String, req: CreatePublicLinkRequest): CreatePublicLinkResponse {
+        val limits = limitsForTenant(tenantId)
+        require(activeLinkCountForTenant(tenantId) < limits.maxRequestLinks) {
+            "Active request link limit reached (${limits.maxRequestLinks} max on ${limits.tierName} plan)"
+        }
         val rawToken = BackendIdGenerator.randomHexToken(32) // 256 bits entropy
         val hash = sha256Hex(rawToken)
         val linkId = BackendIdGenerator.newUuid()
@@ -116,7 +281,7 @@ class TenantIsolatedStore {
                 privacyNotice = req.privacyNotice,
                 allowFileUploads = req.allowFileUploads,
             ),
-            maxRequests = req.maxRequests.coerceIn(1, 500),
+            maxRequests = req.maxRequests.coerceIn(1, limits.maxCommissionsPerLink),
             expiresAtUtc = req.expiresAtUtc,
         )
         publicLinksByHash[hash] = stored
@@ -179,6 +344,18 @@ fun Application.configureMintaraBackend(
                 ),
             )
         }
+        get("/api/health") {
+            call.respond(
+                HttpStatusCode.OK,
+                HealthResponse(
+                    status = "ok",
+                    databaseProvider = activeDbName,
+                    imageTag = config.officialIdentity.imageTag,
+                    officialVerified = config.officialIdentity.officialVerified,
+                    officialTag64 = config.officialIdentity.recognizableTag64,
+                ),
+            )
+        }
         get("/api/v1/capabilities") {
             call.respond(
                 CapabilitiesResponse(
@@ -190,6 +367,9 @@ fun Application.configureMintaraBackend(
                 ),
             )
         }
+        registerAuthRoutes(store)
+        registerFeatureQuotaRoutes(store)
+        registerAdminDashboardRoutes(store, config)
         registerSyncRoutes(store)
         registerPublicLinkRoutes(store, config)
         registerWebhookRoutes(webhookVerifier)
@@ -221,7 +401,10 @@ private fun io.ktor.server.routing.Route.registerPublicLinkRoutes(
         val tenantId = store.resolveTenant(call.request.header("Authorization"))
             ?: return@post call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "Authentication required"))
         val req = call.receive<CreatePublicLinkRequest>()
-        call.respond(HttpStatusCode.Created, store.createPublicLink(tenantId, req))
+        val created = runCatching { store.createPublicLink(tenantId, req) }.getOrElse { ex ->
+            return@post call.respond(HttpStatusCode.Forbidden, mapOf("error" to (ex.message ?: "Plan limit reached")))
+        }
+        call.respond(HttpStatusCode.Created, created)
     }
     delete("/api/v1/public-links/{id}") {
         val tenantId = store.resolveTenant(call.request.header("Authorization"))
@@ -249,6 +432,13 @@ private fun io.ktor.server.routing.Route.registerPublicLinkRoutes(
         val subId = store.recordSubmission(link, req)
         call.respond(HttpStatusCode.Created, SubmissionReceiptResponse(submissionId = subId))
     }
+    registerPublicUploadRoute(store, config)
+}
+
+private fun io.ktor.server.routing.Route.registerPublicUploadRoute(
+    store: TenantIsolatedStore,
+    config: BackendConfig,
+) {
     post("/public/r/{token}/upload") {
         val token = call.parameters["token"].orEmpty()
         val link = store.getActivePublicLink(token, System.currentTimeMillis())
@@ -258,17 +448,33 @@ private fun io.ktor.server.routing.Route.registerPublicLinkRoutes(
         }
         val filename = call.request.header("X-Upload-Filename").orEmpty()
         val bytes = call.receive<ByteArray>()
-        when (val result = UploadSecurityValidator.validate(filename, bytes, config.limits.maxUploadFileBytes)) {
+        val limits = store.limitsForTenant(link.tenantId)
+        if (!store.canConsumeStorage(link.tenantId, bytes.size.toLong())) {
+            return@post call.respond(HttpStatusCode.PayloadTooLarge, mapOf("error" to "Tenant storage quota exceeded"))
+        }
+        val maxUploadBytes = limits.maxUploadFileBytes.coerceAtMost(config.limits.maxUploadFileBytes)
+        when (val result = UploadSecurityValidator.validate(filename, bytes, maxUploadBytes)) {
             is UploadValidationResult.Rejected -> call.respond(HttpStatusCode.BadRequest, mapOf("error" to result.reason))
-            is UploadValidationResult.Accepted -> call.respond(
-                HttpStatusCode.Created,
-                mapOf(
-                    "objectKey" to result.objectKey,
-                    "verifiedFormat" to result.verifiedFormat.name,
-                    "scanStatus" to result.scanStatus.name,
-                    "sha256" to result.sha256Hex,
-                ),
-            )
+            is UploadValidationResult.Accepted -> {
+                val isImage = result.verifiedFormat == AllowedUploadFormat.PNG ||
+                    result.verifiedFormat == AllowedUploadFormat.JPEG
+                if (isImage && !limits.commissionImagesEnabled) {
+                    return@post call.respond(
+                        HttpStatusCode.Forbidden,
+                        mapOf("error" to "Image uploads in commissions require a Pro or Self-Hosted plan."),
+                    )
+                }
+                store.recordStorageBytes(link.tenantId, bytes.size.toLong())
+                call.respond(
+                    HttpStatusCode.Created,
+                    mapOf(
+                        "objectKey" to result.objectKey,
+                        "verifiedFormat" to result.verifiedFormat.name,
+                        "scanStatus" to result.scanStatus.name,
+                        "sha256" to result.sha256Hex,
+                    ),
+                )
+            }
         }
     }
 }

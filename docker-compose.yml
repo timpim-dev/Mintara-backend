@@ -1,6 +1,6 @@
 # Mintara Backend Deployment — Supports 5 Database Providers & Official 64-bit Encrypted Image Tag
 #
-# Select your database provider in `.env` (see .env.example):
+# Select your database provider in `.env` (see deploy/.env.example):
 #   1) PostgreSQL (default): MINTARA_DB_PROVIDER=postgres    + COMPOSE_PROFILES=postgres
 #   2) MySQL 8:              MINTARA_DB_PROVIDER=mysql       + COMPOSE_PROFILES=mysql
 #   3) PocketBase:           MINTARA_DB_PROVIDER=pocketbase  + COMPOSE_PROFILES=pocketbase
@@ -74,32 +74,40 @@ services:
     restart: unless-stopped
     environment:
       PORT: 8080
+      # Official Image Identity & AES-256-GCM 64-bit Encrypted Attestation
       MINTARA_IMAGE_TAG: ${MINTARA_IMAGE_TAG:-official}
       MINTARA_OFFICIAL_TAG: ${MINTARA_OFFICIAL_TAG:-}
       MINTARA_OFFICIAL_ENVELOPE: ${MINTARA_OFFICIAL_ENVELOPE:-}
       MINTARA_OFFICIAL_KEY: ${MINTARA_OFFICIAL_KEY:-}
       MINTARA_REQUIRE_OFFICIAL: ${MINTARA_REQUIRE_OFFICIAL:-false}
 
+      # Database Provider Selection: postgres | mysql | supabase | firebase | pocketbase
       MINTARA_DB_PROVIDER: ${MINTARA_DB_PROVIDER:-postgres}
       MINTARA_DB_URL: ${MINTARA_DB_URL:-}
       MINTARA_DB_USER: ${MINTARA_DB_USER:-mintara}
       MINTARA_DB_PASSWORD: ${MINTARA_DB_PASSWORD:-}
 
+      # Supabase env (when MINTARA_DB_PROVIDER=supabase)
       SUPABASE_URL: ${SUPABASE_URL:-}
       SUPABASE_SERVICE_ROLE_KEY: ${SUPABASE_SERVICE_ROLE_KEY:-}
 
+      # Firebase / Firestore env (when MINTARA_DB_PROVIDER=firebase)
       FIREBASE_PROJECT_ID: ${FIREBASE_PROJECT_ID:-}
       GOOGLE_APPLICATION_CREDENTIALS: ${GOOGLE_APPLICATION_CREDENTIALS:-}
       FIREBASE_SERVICE_ACCOUNT_JSON: ${FIREBASE_SERVICE_ACCOUNT_JSON:-}
       FIRESTORE_EMULATOR_HOST: ${FIRESTORE_EMULATOR_HOST:-}
 
+      # PocketBase env (when MINTARA_DB_PROVIDER=pocketbase)
       POCKETBASE_URL: ${POCKETBASE_URL:-http://pocketbase:8090}
       POCKETBASE_AUTH_TOKEN: ${POCKETBASE_AUTH_TOKEN:-}
       POCKETBASE_ADMIN_EMAIL: ${POCKETBASE_ADMIN_EMAIL:-}
       POCKETBASE_ADMIN_PASSWORD: ${POCKETBASE_ADMIN_PASSWORD:-}
 
+      # Core Security, Admin Domain & Optional Integrations
       MINTARA_JWT_SECRET: ${MINTARA_JWT_SECRET:?Set 32+ char MINTARA_JWT_SECRET}
       MINTARA_ADMIN_BOOTSTRAP_TOKEN: ${MINTARA_ADMIN_BOOTSTRAP_TOKEN:?Set MINTARA_ADMIN_BOOTSTRAP_TOKEN}
+      MINTARA_ADMIN_DOMAIN: ${MINTARA_ADMIN_DOMAIN:-cloud-minitra.felixx.dev}
+      MINTARA_STRICT_ADMIN_DOMAIN: ${MINTARA_STRICT_ADMIN_DOMAIN:-false}
       STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
       STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
       REVOLUT_API_KEY: ${REVOLUT_API_KEY:-}
