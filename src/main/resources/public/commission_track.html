@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"/>
+<title>{{PAGE_TITLE}} • Mintara Order &amp; Chat</title>
+<style>
+  :root{
+    --bg:#131510;--surf:#1b1e16;--surf2:#252a1f;--txt:#eef2e5;--mut:#a1ab94;
+    --lime:#a8d56b;--lime-bg:#235205;--lime-fg:#d9f7a3;
+    --plum-bg:#5d1384;--plum-fg:#f7d8ff;--rust-bg:#8b3100;--rust-fg:#ffede4;
+    --blue-bg:#064c8c;--blue-fg:#eaf4ff;--err:#ffb4ab;--rad:28px;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  body{margin:0;min-height:100dvh;background:var(--bg);color:var(--txt);font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;display:flex;flex-direction:column}
+  .ambient{position:fixed;inset:0;pointer-events:none;z-index:0;overflow:hidden}
+  .blob{position:absolute;border-radius:42% 58% 49% 51%/46% 42% 58% 54%;background:var(--lime);opacity:.05;animation:spin 70s linear infinite}
+  .b1{width:340px;height:340px;top:-90px;right:-80px}
+  .b2{width:280px;height:280px;bottom:-70px;left:-70px;background:#c58af9;opacity:.04;animation-direction:reverse;animation-duration:88s}
+  @keyframes spin{from{transform:rotate(0)}to{transform:rotate(360deg)}}
+  .shell{position:relative;z-index:1;width:100%;max-width:600px;margin:0 auto;padding:max(14px,env(safe-area-inset-top)) 14px max(20px,env(safe-area-inset-bottom));display:flex;flex-direction:column;flex:1}
+  .toprow{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px}
+  .brand{display:inline-flex;align-items:center;gap:10px;background:var(--surf);padding:8px 16px;border-radius:999px;font-weight:800;font-size:14px}
+  .dot{width:11px;height:11px;border-radius:50%;background:var(--lime)}
+  .pill{display:inline-flex;align-items:center;padding:7px 14px;border-radius:999px;font-size:13px;font-weight:800;background:var(--lime-bg);color:var(--lime-fg)}
+  .pill.warn{background:var(--rust-bg);color:var(--rust-fg)}
+  .ordercard{background:var(--surf);border-radius:var(--rad);padding:18px 18px 16px;margin-bottom:12px}
+  .orderhead{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+  .orderhead h1{margin:0;font-size:clamp(20px,5.4vw,26px);font-weight:900;line-height:1.15}
+  .price{font-size:20px;font-weight:900;color:var(--lime);margin-top:4px}
+  .wavewrap{margin-top:14px}
+  .chatcard{background:var(--surf);border-radius:var(--rad);padding:14px;display:flex;flex-direction:column;flex:1;min-height:360px}
+  .msgs{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:10px;padding:6px 2px 12px;max-height:54dvh}
+  .sys{align-self:center;background:var(--surf2);color:var(--lime);font-size:12.5px;font-weight:700;padding:6px 14px;border-radius:999px}
+  .bub{max-width:82%;padding:11px 15px;border-radius:22px;font-size:15px;line-height:1.4;word-wrap:break-word}
+  .bub.me{align-self:flex-end;background:var(--lime-bg);color:var(--lime-fg);border-bottom-right-radius:5px}
+  .bub.them{align-self:flex-start;background:var(--surf2);color:var(--txt);border-bottom-left-radius:5px}
+  .who{font-size:11.5px;font-weight:800;opacity:.8;margin-bottom:2px}
+  .comp{display:flex;gap:8px;align-items:center;padding-top:10px;border-top:1px solid #282e21}
+  .comp input{flex:1;min-width:0;height:48px;border-radius:999px;border:1.5px solid #333a2a;background:var(--surf2);color:var(--txt);padding:0 16px;font:inherit;font-size:16px;outline:none}
+  .comp input:focus{border-color:var(--lime)}
+  .sendbtn{height:48px;padding:0 20px;border-radius:999px;border:none;background:var(--lime);color:#142105;font:inherit;font-weight:900;font-size:15px;cursor:pointer;flex-shrink:0}
+  .sendbtn:disabled{opacity:.5}
+  .heroerr{background:var(--rust-bg);color:var(--rust-fg);border-radius:var(--rad);padding:24px 20px}
+  .err{color:var(--err);font-size:13px;margin-top:6px;font-weight:700}
+  .hidden{display:none!important}
+</style>
+</head>
+<body>
+<div class="ambient"><div class="blob b1"></div><div class="blob b2"></div></div>
+<div class="shell">
+  <div class="toprow">
+    <div class="brand"><span class="dot"></span>Mintara Order</div>
+    <span id="liveBadge" class="pill">Live Sync</span>
+  </div>
+
+  <div id="invalidState" class="{{INVALID_CLASS}}">
+    <div class="heroerr">
+      <h1 style="margin:0 0 8px;font-size:26px;font-weight:900">Tracking link unavailable</h1>
+      <p style="margin:0;opacity:.9">Check that you opened the full link sent to your email, or ask the creator to resend your tracking URL.</p>
+    </div>
+  </div>
+
+  <div id="activeState" class="{{ACTIVE_CLASS}}" style="display:flex;flex-direction:column;flex:1">
+    <div class="ordercard">
+      <div class="orderhead">
+        <div>
+          <h1 id="oTitle">Commission</h1>
+          <div id="oPrice" class="price"></div>
+        </div>
+        <span id="oStatus" class="pill">Requested</span>
+      </div>
+      <div class="wavewrap" id="waveBox"></div>
+    </div>
+
+    <div class="chatcard">
+      <div id="msgList" class="msgs"></div>
+      <div class="comp">
+        <input id="chatIn" placeholder="Message creator…" onkeydown="if(event.key==='Enter')sendMsg()"/>
+        <button id="sendBtn" class="sendbtn" onclick="sendMsg()">Send</button>
+      </div>
+      <div id="cErr" class="err"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+const TRACK_TOKEN = {{TRACK_TOKEN_JSON}};
+let state = {{INITIAL_STATE_JSON}};
+let lastCount = -1;
+
+function fmtMoney(minor, curr){
+  if(!minor || minor <= 0) return 'Quote Pending';
+  return (minor / 100).toFixed(2) + ' ' + curr;
+}
+
+function renderWavyBar(pct){
+  const p = Math.max(6, Math.min(100, pct || 0));
+  const w = 520, h = 24, cy = 12;
+  const activeEnd = Math.round((w - 16) * (p / 100)) + 8;
+  let activeSvg = '';
+  if(p >= 100){
+    activeSvg = '<line x1="8" y1="'+cy+'" x2="'+(w-8)+'" y2="'+cy+'" stroke="#a8d56b" stroke-width="6" stroke-linecap="round"/>';
+  } else {
+    let d = 'M 8 '+cy;
+    for(let x=8; x<=activeEnd; x+=3){
+      const y = cy + Math.sin((x - 8) * 0.16) * 5.2;
+      d += ' L '+x+' '+y.toFixed(1);
+    }
+    activeSvg = '<path d="'+d+'" fill="none" stroke="#a8d56b" stroke-width="5.5" stroke-linecap="round"/>' +
+      '<line x1="'+(activeEnd+10)+'" y1="'+cy+'" x2="'+(w-12)+'" y2="'+cy+'" stroke="#303728" stroke-width="5" stroke-linecap="round"/>' +
+      '<circle cx="'+(w-8)+'" cy="'+cy+'" r="3.5" fill="#a8d56b"/>';
+  }
+  return '<svg viewBox="0 0 '+w+' '+h+'" style="width:100%;height:26px;display:block">'+activeSvg+'</svg>';
+}
+
+function esc(s){
+  return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+function renderState(){
+  if(!state) return;
+  document.getElementById('oTitle').textContent = state.requestedItem;
+  document.getElementById('oPrice').textContent = fmtMoney(state.quotedPriceMinor, state.currencyCode);
+  const st = document.getElementById('oStatus');
+  st.textContent = state.statusLabel;
+  st.className = state.status === 'CANCELLED' ? 'pill warn' : 'pill';
+  document.getElementById('waveBox').innerHTML = renderWavyBar(state.progressPercent);
+  const chatIn = document.getElementById('chatIn');
+  if(state.maxMessageChars) chatIn.maxLength = state.maxMessageChars;
+
+  const list = document.getElementById('msgList');
+  const msgs = state.messages || [];
+  if(msgs.length !== lastCount){
+    lastCount = msgs.length;
+    list.innerHTML = msgs.length ? msgs.map(m => {
+      if(String(m.body||'').startsWith('[Order Update]')){
+        return '<div class="sys">'+esc(m.body.replace('[Order Update]','').trim())+'</div>';
+      }
+      const me = m.senderRole === 'CLIENT';
+      return '<div class="bub '+(me?'me':'them')+'"><div class="who">'+(me?'You':'Creator')+'</div>'+esc(m.body)+'</div>';
+    }).join('') : '<div class="sys">Connected • Send a message below anytime</div>';
+    list.scrollTop = list.scrollHeight;
+  }
+}
+
+async function pollState(){
+  if(!TRACK_TOKEN) return;
+  try{
+    const base = location.pathname.startsWith('/api/') ? '/api/public/c/' : '/public/c/';
+    const r = await fetch(base + encodeURIComponent(TRACK_TOKEN) + '/state');
+    if(r.ok){ state = await r.json(); renderState(); }
+  }catch(_){}
+}
+
+async function sendMsg(){
+  const err = document.getElementById('cErr');
+  err.textContent = '';
+  const input = document.getElementById('chatIn');
+  const body = input.value.trim();
+  if(!body || !TRACK_TOKEN) return;
+  const btn = document.getElementById('sendBtn');
+  btn.disabled = true;
+  try{
+    const base = location.pathname.startsWith('/api/') ? '/api/public/c/' : '/public/c/';
+    const r = await fetch(base + encodeURIComponent(TRACK_TOKEN) + '/messages', {
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({body})
+    });
+    const data = await r.json().catch(()=>({}));
+    if(!r.ok){ err.textContent = data.error || 'Could not send message'; btn.disabled = false; return; }
+    input.value = '';
+    await pollState();
+  }catch(_){
+    err.textContent = 'Connection error — try again.';
+  }
+  btn.disabled = false;
+}
+
+renderState();
+if(TRACK_TOKEN) setInterval(pollState, 4000);
+</script>
+</body>
+</html>

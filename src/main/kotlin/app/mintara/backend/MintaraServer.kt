@@ -65,7 +65,9 @@ data class CreatePublicLinkResponse(
 data class SubmissionReceiptResponse(
     val submissionId: String,
     val reviewStatus: String = "PENDING_REVIEW",
-    val message: String = "Submission received and queued for maker review.",
+    val trackingPath: String = "",
+    val emailSent: Boolean = false,
+    val message: String = "Submission received! Check your email for your live order tracking & chat link.",
 )
 
 internal object StoreDiskCodec {
@@ -120,6 +122,8 @@ class TenantIsolatedStore(
     private val publicLinksById = ConcurrentHashMap<String, StoredPublicLink>()
     private val submissionsByTenant = ConcurrentHashMap<String, MutableList<CustomerSubmissionRequest>>()
     internal val webSubmissionsByTenant = ConcurrentHashMap<String, MutableList<StoredWebSubmission>>()
+    internal val webSubmissionsByTrackHash = ConcurrentHashMap<String, StoredWebSubmission>()
+    internal val webChatBySubmission = ConcurrentHashMap<String, MutableList<StoredWebChatMessage>>()
 
     init {
         StoreDiskCodec.load(persistenceFile)?.let { snap ->
@@ -137,6 +141,12 @@ class TenantIsolatedStore(
             }
             snap.webSubmissions.forEach { sub ->
                 webSubmissionsByTenant.computeIfAbsent(sub.tenantId) { mutableListOf() }.add(sub)
+                if (sub.trackingTokenHash.isNotBlank()) {
+                    webSubmissionsByTrackHash[sub.trackingTokenHash] = sub
+                }
+            }
+            snap.webChatMessages.forEach { msg ->
+                webChatBySubmission.computeIfAbsent(msg.submissionId) { mutableListOf() }.add(msg)
             }
         }
     }
@@ -159,6 +169,7 @@ class TenantIsolatedStore(
                 revokedAdminSessionNonces = revokedAdminNonces.toSet(),
                 publicLinks = publicLinksById.values.toList(),
                 webSubmissions = webSubmissionsByTenant.values.flatten(),
+                webChatMessages = webChatBySubmission.values.flatten(),
             ),
         )
     }
@@ -423,32 +434,14 @@ class TenantIsolatedStore(
         persistState()
         return true
     }
-
-    internal fun recordSubmission(link: StoredPublicLink, sub: CustomerSubmissionRequest): String {
-        link.requestCount++
-        val subId = BackendIdGenerator.newUuid()
-        webSubmissionsByTenant.computeIfAbsent(link.tenantId) { mutableListOf() }.add(
-            StoredWebSubmission(
-                submissionId = subId,
-                tenantId = link.tenantId,
-                customerName = sub.customerName.trim(),
-                customerContact = sub.customerContact.trim(),
-                requestedItem = sub.requestedItem.trim(),
-                notes = sub.notes?.trim().orEmpty(),
-                budgetMinor = sub.budgetMinor,
-                currencyCode = sub.currencyCode.uppercase(),
-                createdAtUtc = System.currentTimeMillis(),
-            ),
-        )
-        persistState()
-        return subId
-    }
 }
 
 fun Application.configureMintaraBackend(
     config: BackendConfig,
     store: TenantIsolatedStore = TenantIsolatedStore(),
     emailOtpSender: EmailOtpSender? = config.smtpConfig?.let { SmtpEmailOtpSender(it) },
+    transactionalMailer: TransactionalEmailSender? = (emailOtpSender as? TransactionalEmailSender)
+        ?: config.smtpConfig?.let { SmtpEmailOtpSender(it) },
 ) {
     install(ContentNegotiation) {
         json(Json { ignoreUnknownKeys = true; encodeDefaults = true })
@@ -517,9 +510,10 @@ fun Application.configureMintaraBackend(
         }
         registerAuthRoutes(store, config, twoFactorManager)
         registerFeatureQuotaRoutes(store)
+        registerCommissionTrackingRoutes(store)
         registerAdminDashboardRoutes(store, config, twoFactorManager)
         registerSyncRoutes(store)
-        registerPublicLinkRoutes(store, config)
+        registerPublicLinkRoutes(store, config, transactionalMailer)
         registerWebhookRoutes(webhookVerifier)
     }
 }
@@ -544,6 +538,7 @@ private fun io.ktor.server.routing.Route.registerSyncRoutes(store: TenantIsolate
 private fun io.ktor.server.routing.Route.registerPublicLinkRoutes(
     store: TenantIsolatedStore,
     config: BackendConfig,
+    mailer: TransactionalEmailSender?,
 ) {
     post("/api/v1/public-links") {
         val tenantId = store.resolveTenant(call.request.header("Authorization"))
@@ -565,8 +560,8 @@ private fun io.ktor.server.routing.Route.registerPublicLinkRoutes(
     }
     get("/public/r/{token}") { respondPublicLinkViewOrHtml(call, store) }
     get("/api/public/r/{token}") { respondPublicLinkViewOrHtml(call, store) }
-    post("/public/r/{token}/submit") { handlePublicSubmission(call, store) }
-    post("/api/public/r/{token}/submit") { handlePublicSubmission(call, store) }
+    post("/public/r/{token}/submit") { handlePublicSubmission(call, store, config, mailer) }
+    post("/api/public/r/{token}/submit") { handlePublicSubmission(call, store, config, mailer) }
     registerPublicUploadRoute(store, config)
 }
 
@@ -591,7 +586,12 @@ private suspend fun respondPublicLinkViewOrHtml(call: ApplicationCall, store: Te
     }
 }
 
-private suspend fun handlePublicSubmission(call: ApplicationCall, store: TenantIsolatedStore) {
+private suspend fun handlePublicSubmission(
+    call: ApplicationCall,
+    store: TenantIsolatedStore,
+    config: BackendConfig,
+    mailer: TransactionalEmailSender?,
+) {
     val token = call.parameters["token"].orEmpty()
     val link = store.getActivePublicLink(token, System.currentTimeMillis())
         ?: return call.respond(HttpStatusCode.NotFound, mapOf("error" to "Link invalid, expired, or revoked"))
@@ -599,8 +599,34 @@ private suspend fun handlePublicSubmission(call: ApplicationCall, store: TenantI
     if (!req.privacyAccepted || req.customerName.isBlank() || req.requestedItem.isBlank()) {
         return call.respond(HttpStatusCode.BadRequest, mapOf("error" to "Privacy acceptance and item details required"))
     }
-    val subId = store.recordSubmission(link, req)
-    call.respond(HttpStatusCode.Created, SubmissionReceiptResponse(submissionId = subId))
+    if (!isValidEmailContact(req.customerContact)) {
+        return call.respond(
+            HttpStatusCode.BadRequest,
+            mapOf("error" to "Valid email address required so we can send your order tracking & chat link."),
+        )
+    }
+    val (stored, _) = store.createTrackedSubmission(link, req)
+    dispatchCommissionTrackingEmail(
+        mailer = mailer,
+        call = call,
+        config = config,
+        submission = stored,
+        trackingPath = stored.trackingPath,
+        async = config.smtpConfig != null,
+    )
+    call.respond(
+        HttpStatusCode.Created,
+        SubmissionReceiptResponse(
+            submissionId = stored.submissionId,
+            trackingPath = stored.trackingPath,
+            emailSent = mailer != null,
+            message = if (mailer != null) {
+                "We emailed your live tracking & chat link to ${stored.customerContact}."
+            } else {
+                "Your live tracking & chat link is ready — save or bookmark it below!"
+            },
+        ),
+    )
 }
 
 private fun io.ktor.server.routing.Route.registerPublicUploadRoute(

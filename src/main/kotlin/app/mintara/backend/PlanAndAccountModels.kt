@@ -131,6 +131,13 @@ data class UpdateAccountSecurityRequest(
 data class CommissionMessageRequest(
     val senderRole: String = "MAKER",
     val body: String,
+    val messageId: String? = null,
+)
+
+@Serializable
+data class UpdateCommissionStatusRequest(
+    val status: String,
+    val quotedPriceMinor: Long? = null,
 )
 
 @Serializable

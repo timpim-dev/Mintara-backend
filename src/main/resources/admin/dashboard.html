@@ -18,11 +18,12 @@
   .s1{width:380px;height:380px;top:-90px;right:-70px}
   .s2{width:300px;height:300px;bottom:-60px;left:-70px;background:#74b9ff;opacity:.035;animation-duration:84s;animation-direction:reverse}
   @keyframes spin{from{transform:rotate(0)}to{transform:rotate(360deg)}}
-  .wrap{position:relative;z-index:1;max-width:1180px;margin:0 auto;padding:18px 16px 48px}
+  @keyframes pulse{0%,100%{transform:scale(1);opacity:.38}50%{transform:scale(1.45);opacity:.12}}
+  .wrap{position:relative;z-index:1;max-width:1200px;margin:0 auto;padding:18px 16px 48px}
   .topbar{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;margin-bottom:16px}
-  .brand{display:flex;align-items:center;gap:10px;background:var(--surf);padding:8px 16px;border-radius:999px;font-weight:800}
+  .brand{display:flex;align-items:center;gap:10px;background:var(--surf);padding:9px 18px;border-radius:999px;font-weight:800}
   .dot{width:12px;height:12px;border-radius:50%;background:var(--lime)}
-  .pill{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:999px;background:var(--surf2);color:var(--mut);font-size:12px;font-weight:600}
+  .pill{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:999px;background:var(--surf2);color:var(--mut);font-size:12px;font-weight:700;white-space:nowrap}
   .pill.ok{background:var(--lime-bg);color:var(--lime-fg)}
   .grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));margin-bottom:14px}
   .bento{border-radius:var(--rad);padding:18px 20px;display:flex;flex-direction:column;justify-content:space-between;min-height:132px}
@@ -30,30 +31,47 @@
   .bento .lbl{font-weight:700;margin-top:6px}.bento .sub{font-size:12px;opacity:.82}
   .lime{background:var(--lime-bg);color:var(--lime-fg)}.blue{background:var(--blue-bg);color:var(--blue-fg)}
   .rust{background:var(--rust-bg);color:var(--rust-fg)}.plum{background:var(--plum-bg);color:var(--plum-fg)}
-  .card{background:var(--surf);border-radius:var(--rad);padding:18px 20px;margin-bottom:14px}
-  .card h3{margin:0 0 10px;font-size:18px;font-weight:800}
+  .card{background:var(--surf);border-radius:var(--rad);padding:20px;margin-bottom:14px}
+  .card h3{margin:0;font-size:19px;font-weight:800}
   .row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
-  .sgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin-top:10px}
-  .subbox{background:var(--surf2);border-radius:20px;padding:14px 16px}
-  .subbox h4{margin:0 0 10px;font-size:14px;color:var(--lime-fg)}
-  input,select,button{font:inherit;border-radius:14px;border:1px solid #32382a;background:var(--surf2);color:var(--txt);padding:10px 12px}
-  .subbox input,.subbox select{background:var(--surf)}
-  button{cursor:pointer;font-weight:700;border:none;background:var(--lime);color:#142105}
-  button.sec{background:var(--surf2);color:var(--txt);border:1px solid #394030}
+  .sgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-top:12px}
+  .subgrid3{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px;margin-top:12px}
+  .pairgrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+  @media(max-width:460px){.pairgrid{grid-template-columns:1fr}}
+  .subbox{background:var(--surf2);border-radius:20px;padding:16px;min-width:0;overflow:hidden}
+  .subbox h4{margin:0 0 12px;font-size:14.5px;color:var(--lime-fg);display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+  .field{display:flex;flex-direction:column;gap:5px;margin-bottom:10px;min-width:0}
+  .field label{font-size:12px;color:var(--mut);font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  input:not([type=checkbox]),select{
+    width:100%;min-width:0;max-width:100%;height:42px;
+    font:inherit;font-size:14px;border-radius:14px;border:1.5px solid #32382a;
+    background:var(--surf2);color:var(--txt);padding:0 12px;outline:none;
+  }
+  input:not([type=checkbox]):focus,select:focus{border-color:var(--lime)}
+  .subbox input:not([type=checkbox]),.subbox select{background:var(--surf)}
+  input[type=checkbox]{width:18px;height:18px;margin:0;padding:0;accent-color:var(--lime);flex-shrink:0;cursor:pointer}
+  .chkrow{display:flex;flex-wrap:wrap;gap:14px;align-items:center;margin-top:4px;font-size:12.5px;font-weight:600}
+  .chkrow label{display:inline-flex;align-items:center;gap:7px;cursor:pointer}
+  button{
+    height:42px;padding:0 18px;font:inherit;font-size:14px;font-weight:800;
+    border-radius:999px;border:none;cursor:pointer;background:var(--lime);color:#142105;
+    display:inline-flex;align-items:center;justify-content:center;white-space:nowrap;
+  }
+  button.sec{background:var(--surf2);color:var(--txt);border:1.5px solid #394030}
+  button.sec.active{background:var(--lime-bg);color:var(--lime-fg);border-color:var(--lime)}
   button.danger{background:#5c1919;color:#ffdada}
-  table{width:100%;border-collapse:collapse;font-size:13px}
-  th,td{text-align:left;padding:10px 8px;border-bottom:1px solid #262b20}
-  th{color:var(--mut);font-weight:700}
-  .bar{height:8px;border-radius:999px;background:#2a3023;overflow:hidden;min-width:90px}
-  .bar>i{display:block;height:100%;background:var(--lime);border-radius:999px}
-  .mapgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px}
-  .region{background:var(--surf2);border-radius:18px;padding:12px 14px}
+  table{width:100%;border-collapse:collapse;font-size:13.5px}
+  th,td{text-align:left;padding:11px 8px;border-bottom:1px solid #262b20;vertical-align:middle}
+  th{color:var(--mut);font-weight:700;font-size:12.5px}
+  .mapshell{background:#151812;border:1.5px solid #262c1f;border-radius:22px;padding:12px;margin-top:12px;overflow:hidden}
+  .mapgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin-top:12px}
+  .region{background:var(--surf2);border-radius:18px;padding:13px 15px;border:1.5px solid transparent}
+  .region.hot{border-color:#3b5e1d}
+  .pulse-ring{transform-box:fill-box;transform-origin:center;animation:pulse 2.8s ease-in-out infinite}
   .hidden{display:none!important}
   .login-box{max-width:420px;margin:9vh auto;background:var(--surf);padding:26px;border-radius:var(--rad)}
   .modal-bg{position:fixed;inset:0;background:rgba(0,0,0,.68);display:flex;align-items:center;justify-content:center;z-index:20;padding:16px}
   .modal{background:var(--surf);border-radius:var(--rad);padding:22px;width:100%;max-width:480px;max-height:90vh;overflow:auto}
-  .field{display:flex;flex-direction:column;gap:4px;margin-bottom:10px}
-  .field label{font-size:12px;color:var(--mut);font-weight:600}
   .err{color:var(--err);font-size:13px;margin-top:6px}
   .okmsg{color:var(--lime-fg);font-size:13px;font-weight:700}
 </style>
@@ -64,7 +82,7 @@
   <div id="loginView" class="login-box">
     <div class="brand" style="width:fit-content;margin-bottom:14px"><span class="dot"></span>Mintara Cloud Control</div>
     <h2 style="margin:0 0 6px">Secure Admin Sign-In</h2>
-    <p style="margin:0 0 14px;color:var(--mut);font-size:13px">Verified domain: <b>{{ADMIN_DOMAIN}}</b> • Persistent encrypted session</p>
+    <p style="margin:0 0 14px;color:var(--mut);font-size:13px">Verified domain: <b>{{ADMIN_DOMAIN}}</b></p>
     <div id="stepToken">
       <div class="field"><label>Admin Bootstrap Token</label><input id="tok" type="password" placeholder="MINTARA_ADMIN_BOOTSTRAP_TOKEN"/></div>
       <button style="width:100%" onclick="doLogin()">Unlock Dashboard</button>
@@ -87,7 +105,7 @@
         <span id="sessPill" class="pill ok">30d Persistent Session</span>
       </div>
       <div class="row">
-        <button class="sec" onclick="toggleSettingsPanel()">Global Settings</button>
+        <button id="btnSettings" class="sec" onclick="toggleSettingsPanel()">Global Settings</button>
         <button class="sec" onclick="loadOverview()">Refresh</button>
         <button class="danger" onclick="doLogout()">Sign Out</button>
       </div>
@@ -100,12 +118,9 @@
       <div class="bento rust"><div><h2 id="kComm">0</h2><div class="lbl">Commissions</div></div><div id="kCommSub" class="sub">Free 10/link • Pro 200/link</div></div>
     </div>
 
-    <div id="settingsCard" class="card">
-      <div class="row" style="justify-content:space-between;margin-bottom:8px">
-        <div>
-          <h3 style="margin:0">Global Server Settings</h3>
-          <div style="font-size:12px;color:var(--mut)">Live server policies, registration &amp; 2FA rules, and default Free / Pro quotas (persisted across restarts)</div>
-        </div>
+    <div id="settingsCard" class="card hidden">
+      <div class="row" style="justify-content:space-between">
+        <h3>Global Server Settings</h3>
         <div class="row">
           <span id="gsMsg" class="okmsg"></span>
           <button onclick="saveGlobalSettings()">Save Global Settings</button>
@@ -113,11 +128,11 @@
       </div>
       <div class="sgrid">
         <div class="field"><label>Instance Name</label><input id="gsName" placeholder="Mintara Cloud"/></div>
-        <div class="field"><label>Announcement / Plan Banner</label><input id="gsBanner" placeholder="Optional banner shown in capabilities"/></div>
-        <div class="field"><label>Default Plan for New Sign-Ups</label>
+        <div class="field"><label>Announcement Banner</label><input id="gsBanner" placeholder="Optional banner"/></div>
+        <div class="field"><label>Default New Sign-Up Plan</label>
           <select id="gsDefPlan"><option value="FREE">Free</option><option value="PRO_MONTHLY">Pro (Monthly)</option><option value="PRO_YEARLY">Pro (Yearly)</option><option value="SELF_HOSTED">Self-Hosted Pro</option></select>
         </div>
-        <div class="field"><label>Admin Session Lifetime (Days)</label><input id="gsSessDays" type="number" min="1" max="90"/></div>
+        <div class="field"><label>Admin Session (Days)</label><input id="gsSessDays" type="number" min="1" max="90"/></div>
         <div class="field"><label>User Account Email 2FA</label>
           <select id="gsUser2fa"><option value="inherit">Inherit .env</option><option value="true">Always Require 2FA</option><option value="false">Disabled</option></select>
         </div>
@@ -125,48 +140,48 @@
           <select id="gsAdmin2fa"><option value="inherit">Inherit .env</option><option value="true">Always Require 2FA</option><option value="false">Disabled</option></select>
         </div>
       </div>
-      <div class="row" style="margin:4px 0 12px">
-        <label style="font-size:13px;font-weight:600"><input id="gsAllowReg" type="checkbox"/> Allow public account sign-ups in mobile app</label>
+      <div class="chkrow" style="margin:6px 0 4px">
+        <label><input id="gsAllowReg" type="checkbox"/> Allow public account sign-ups in mobile app</label>
       </div>
-      <div class="sgrid" style="grid-template-columns:repeat(auto-fit,minmax(280px,1fr))">
+      <div class="subgrid3">
         <div class="subbox">
           <h4>Default Free Plan Quotas</h4>
-          <div class="sgrid" style="grid-template-columns:1fr 1fr">
+          <div class="pairgrid">
             <div class="field"><label>Storage (MB)</label><input id="gsFStorage" type="number" min="1"/></div>
             <div class="field"><label>Max Request Links</label><input id="gsFLinks" type="number" min="1"/></div>
             <div class="field"><label>Commissions / Link</label><input id="gsFComm" type="number" min="1"/></div>
             <div class="field"><label>Message Chars</label><input id="gsFChars" type="number" min="50"/></div>
           </div>
-          <div class="row" style="font-size:12px">
+          <div class="chkrow">
             <label><input id="gsFAi" type="checkbox"/> AI Trade Estimation</label>
             <label><input id="gsFImg" type="checkbox"/> Commission Images</label>
           </div>
         </div>
         <div class="subbox">
           <h4>Default Pro / Self-Hosted Quotas</h4>
-          <div class="sgrid" style="grid-template-columns:1fr 1fr">
+          <div class="pairgrid">
             <div class="field"><label>Storage (MB)</label><input id="gsPStorage" type="number" min="1"/></div>
             <div class="field"><label>Max Request Links</label><input id="gsPLinks" type="number" min="1"/></div>
             <div class="field"><label>Commissions / Link</label><input id="gsPComm" type="number" min="1"/></div>
             <div class="field"><label>Message Chars</label><input id="gsPChars" type="number" min="50"/></div>
           </div>
-          <div class="row" style="font-size:12px">
+          <div class="chkrow">
             <label><input id="gsPAi" type="checkbox"/> AI Trade Estimation</label>
             <label><input id="gsPImg" type="checkbox"/> Commission Images</label>
           </div>
         </div>
         <div class="subbox">
-          <h4>AI Trade Price Estimator Key <span id="gsAiKeyPill" class="pill" style="margin-left:6px">Not Set</span></h4>
-          <div class="sgrid" style="grid-template-columns:1fr 1fr">
+          <h4><span>AI Price Estimator Key</span><span id="gsAiKeyPill" class="pill">Not Set</span></h4>
+          <div class="pairgrid">
             <div class="field"><label>AI Provider</label>
               <select id="gsAiProv"><option value="GEMINI">Google Gemini</option><option value="OPENAI">OpenAI</option></select>
             </div>
             <div class="field"><label>AI Model</label><input id="gsAiModel" placeholder="gemini-2.5-flash"/></div>
           </div>
-          <div class="field"><label>API Key (Gemini AIza… or OpenAI sk-…; blank keeps existing)</label>
-            <input id="gsAiKey" type="password" placeholder="Paste API key to save or rotate"/>
+          <div class="field"><label>API Key (blank keeps existing)</label>
+            <input id="gsAiKey" type="password" placeholder="Paste Gemini or OpenAI key"/>
           </div>
-          <div class="row" style="font-size:12px">
+          <div class="chkrow">
             <label><input id="gsAiClear" type="checkbox"/> Clear saved AI API key on save</label>
           </div>
         </div>
@@ -174,15 +189,19 @@
     </div>
 
     <div class="card">
-      <h3>Live Usage Map</h3>
+      <div class="row" style="justify-content:space-between">
+        <h3>Live Usage Map</h3>
+        <span id="mapSummaryPill" class="pill ok">Global Regions</span>
+      </div>
+      <div class="mapshell" id="worldMapSvgBox"></div>
       <div id="usageMap" class="mapgrid"></div>
     </div>
 
     <div class="card">
       <div class="row" style="justify-content:space-between;margin-bottom:12px">
-        <h3 style="margin:0">Account &amp; Plan Manager</h3>
+        <h3>Account &amp; Plan Manager</h3>
         <div class="row">
-          <input id="search" placeholder="Filter email or region…" oninput="renderAccounts()"/>
+          <input id="search" style="width:230px" placeholder="Filter email or region…" oninput="renderAccounts()"/>
           <button onclick="openCreate()">+ Add Account</button>
         </div>
       </div>
@@ -198,23 +217,25 @@
 
 <div id="editModal" class="modal-bg hidden">
   <div class="modal">
-    <h3 id="emTitle" style="margin-top:0">Edit Account</h3>
+    <h3 id="emTitle" style="margin-top:0;margin-bottom:12px">Edit Account</h3>
     <input type="hidden" id="emId"/>
     <div class="field"><label>Plan Tier</label>
       <select id="emPlan"><option value="FREE">Free</option><option value="PRO_MONTHLY">Pro (Monthly)</option><option value="PRO_YEARLY">Pro (Yearly)</option><option value="SELF_HOSTED">Self-Hosted Pro</option></select>
     </div>
-    <div class="field"><label>Custom Storage Limit (MB, blank = plan default)</label><input id="emSto" type="number" min="1"/></div>
-    <div class="field"><label>Custom Max Request Links</label><input id="emLinks" type="number" min="1"/></div>
-    <div class="field"><label>Custom Max Commissions / Link</label><input id="emComm" type="number" min="1"/></div>
-    <div class="field"><label>Custom Max Message Chars</label><input id="emChars" type="number" min="50"/></div>
-    <div class="row" style="margin:8px 0">
+    <div class="pairgrid">
+      <div class="field"><label>Custom Storage (MB)</label><input id="emSto" type="number" min="1" placeholder="Default"/></div>
+      <div class="field"><label>Custom Max Links</label><input id="emLinks" type="number" min="1" placeholder="Default"/></div>
+      <div class="field"><label>Commissions / Link</label><input id="emComm" type="number" min="1" placeholder="Default"/></div>
+      <div class="field"><label>Max Message Chars</label><input id="emChars" type="number" min="50" placeholder="Default"/></div>
+    </div>
+    <div class="chkrow" style="margin:10px 0">
       <label><input id="emAi" type="checkbox"/> AI Trade Estimation</label>
       <label><input id="emImg" type="checkbox"/> Commission Images</label>
       <label><input id="emSusp" type="checkbox"/> Suspended</label>
     </div>
     <div class="row" style="justify-content:flex-end;margin-top:14px">
       <button class="sec" onclick="closeModal('editModal')">Cancel</button>
-      <button class="sec" onclick="saveEdit(true)">Reset to Plan Defaults</button>
+      <button class="sec" onclick="saveEdit(true)">Reset Defaults</button>
       <button onclick="saveEdit(false)">Save Changes</button>
     </div>
   </div>
@@ -222,13 +243,15 @@
 
 <div id="createModal" class="modal-bg hidden">
   <div class="modal">
-    <h3 style="margin-top:0">Provision Account</h3>
+    <h3 style="margin-top:0;margin-bottom:12px">Provision Account</h3>
     <div class="field"><label>Email</label><input id="caEmail" type="email"/></div>
     <div class="field"><label>Temporary Password (min 8 chars)</label><input id="caPass" type="password"/></div>
-    <div class="field"><label>Plan Tier</label>
-      <select id="caPlan"><option value="FREE">Free</option><option value="PRO_MONTHLY">Pro (Monthly)</option><option value="PRO_YEARLY">Pro (Yearly)</option><option value="SELF_HOSTED">Self-Hosted Pro</option></select>
+    <div class="pairgrid">
+      <div class="field"><label>Plan Tier</label>
+        <select id="caPlan"><option value="FREE">Free</option><option value="PRO_MONTHLY">Pro (Monthly)</option><option value="PRO_YEARLY">Pro (Yearly)</option><option value="SELF_HOSTED">Self-Hosted Pro</option></select>
+      </div>
+      <div class="field"><label>Region</label><select id="caRegion"><option>EU</option><option>NA</option><option>APAC</option><option>LATAM</option></select></div>
     </div>
-    <div class="field"><label>Region</label><select id="caRegion"><option>EU</option><option>NA</option><option>APAC</option><option>LATAM</option></select></div>
     <div id="caErr" class="err"></div>
     <div class="row" style="justify-content:flex-end;margin-top:12px">
       <button class="sec" onclick="closeModal('createModal')">Cancel</button>
@@ -242,6 +265,81 @@ const SESSION_KEY = 'mintara_admin_session_v1';
 let snap = null;
 let pendingAdminChallenge = null;
 const mb = b => (b / (1024*1024)).toFixed(1) + ' MB';
+
+const REGION_META = {
+  NA:    {label:'North America', x:195, y:118, path:'M 72 68 Q 140 44 252 64 L 274 128 Q 225 166 156 168 L 105 138 Z'},
+  LATAM: {label:'Latin America', x:265, y:235, path:'M 218 178 Q 278 176 308 220 L 282 302 Q 246 296 232 246 Z'},
+  EU:    {label:'Europe',        x:432, y:102, path:'M 378 60 Q 452 46 504 78 L 492 134 Q 430 140 382 118 Z'},
+  MEA:   {label:'Middle East & Africa', x:452, y:205, path:'M 388 146 Q 468 142 516 184 L 486 282 Q 422 276 398 206 Z'},
+  APAC:  {label:'Asia-Pacific',  x:635, y:146, path:'M 522 72 Q 646 54 734 106 L 722 222 Q 624 234 538 164 Z'}
+};
+
+function wavyBarSvg(pct, width=150){
+  const p = Math.max(0, Math.min(100, pct||0));
+  const w = width, cy = 9;
+  if(p >= 100){
+    return '<svg viewBox="0 0 '+w+' 18" style="width:'+w+'px;height:18px;display:block"><line x1="5" y1="9" x2="'+(w-5)+'" y2="9" stroke="#a8d56b" stroke-width="4.5" stroke-linecap="round"/></svg>';
+  }
+  const activeEnd = p <= 0 ? 5 : Math.max(12, Math.round((w - 14) * (p / 100)) + 5);
+  let d = '';
+  if(p > 0){
+    d = 'M 5 '+cy;
+    for(let x=5; x<=activeEnd; x+=2.5){
+      d += ' L '+x+' '+(cy + Math.sin((x-5)*0.24)*3.6).toFixed(1);
+    }
+  }
+  const trackStart = p > 0 ? Math.min(w-8, activeEnd + 7) : 5;
+  return '<svg viewBox="0 0 '+w+' 18" style="width:'+w+'px;height:18px;display:block">' +
+    (d ? '<path d="'+d+'" fill="none" stroke="#a8d56b" stroke-width="4" stroke-linecap="round"/>' : '') +
+    '<line x1="'+trackStart+'" y1="9" x2="'+(w-8)+'" y2="9" stroke="#303828" stroke-width="3.8" stroke-linecap="round"/>' +
+    '<circle cx="'+(w-5)+'" cy="9" r="2.6" fill="#a8d56b"/></svg>';
+}
+
+function renderWorldMap(buckets){
+  const byReg = {};
+  (buckets||[]).forEach(b => { byReg[(b.region||'EU').toUpperCase()] = b; });
+  const activeRegions = Object.keys(byReg).length;
+  document.getElementById('mapSummaryPill').textContent = activeRegions + ' Active Region' + (activeRegions===1?'':'s');
+
+  let gridLines = '';
+  for(let x=100;x<800;x+=100) gridLines += '<line x1="'+x+'" y1="16" x2="'+x+'" y2="316" stroke="#1f241a" stroke-width="1"/>';
+  for(let y=66;y<320;y+=66) gridLines += '<line x1="20" y1="'+y+'" x2="780" y2="'+y+'" stroke="#1f241a" stroke-width="1"/>';
+
+  let shapes = '', pins = '';
+  Object.entries(REGION_META).forEach(([code, m]) => {
+    const stat = byReg[code];
+    const active = !!stat && stat.accountCount > 0;
+    const fill = active ? '#284514' : '#21261c';
+    const stroke = active ? '#73a942' : '#2f3628';
+    shapes += '<path d="'+m.path+'" fill="'+fill+'" stroke="'+stroke+'" stroke-width="2" stroke-linejoin="round"/>';
+    if(active){
+      pins += '<circle class="pulse-ring" cx="'+m.x+'" cy="'+m.y+'" r="24" fill="#a8d56b"/>' +
+        '<circle cx="'+m.x+'" cy="'+m.y+'" r="14" fill="#a8d56b"/>' +
+        '<text x="'+m.x+'" y="'+(m.y+4.5)+'" text-anchor="middle" font-size="12" font-weight="900" fill="#142105">'+stat.accountCount+'</text>' +
+        '<rect x="'+(m.x-34)+'" y="'+(m.y+20)+'" width="68" height="22" rx="11" fill="#1b1e16" stroke="#a8d56b" stroke-width="1.2"/>' +
+        '<text x="'+m.x+'" y="'+(m.y+35)+'" text-anchor="middle" font-size="11" font-weight="800" fill="#d9f7a3">'+code+' • '+stat.activeLinks+'L</text>';
+    } else {
+      pins += '<circle cx="'+m.x+'" cy="'+m.y+'" r="5" fill="#3a4331"/>' +
+        '<text x="'+m.x+'" y="'+(m.y+18)+'" text-anchor="middle" font-size="11" font-weight="700" fill="#6f7864">'+code+'</text>';
+    }
+  });
+
+  document.getElementById('worldMapSvgBox').innerHTML =
+    '<svg viewBox="0 0 800 330" style="width:100%;max-height:310px;display:block">' +
+    gridLines + shapes + pins + '</svg>';
+
+  const displayCodes = ['EU','NA','APAC','LATAM'];
+  Object.keys(byReg).forEach(k => { if(!displayCodes.includes(k)) displayCodes.push(k); });
+  document.getElementById('usageMap').innerHTML = displayCodes.map(code => {
+    const r = byReg[code] || {region:code, accountCount:0, activeLinks:0, storageUsedBytes:0};
+    const meta = REGION_META[code] || {label:code};
+    return '<div class="region '+(r.accountCount>0?'hot':'')+'">' +
+      '<div class="row" style="justify-content:space-between"><b>'+code+' • '+meta.label+'</b>' +
+      '<span class="pill '+(r.accountCount>0?'ok':'')+'">'+r.accountCount+' acc</span></div>' +
+      '<div style="font-size:12.5px;color:var(--mut);margin-top:6px">'+r.activeLinks+' active links • '+mb(r.storageUsedBytes)+'</div>' +
+      '</div>';
+  }).join('');
+}
 
 function getStoredSession(){ try{return localStorage.getItem(SESSION_KEY)||'';}catch(_){return '';} }
 function setStoredSession(tok){ try{if(tok)localStorage.setItem(SESSION_KEY,tok);else localStorage.removeItem(SESSION_KEY);}catch(_){} }
@@ -291,7 +389,9 @@ async function doLogout(){
   location.reload();
 }
 function toggleSettingsPanel(){
-  document.getElementById('settingsCard').classList.toggle('hidden');
+  const card = document.getElementById('settingsCard');
+  const open = card.classList.toggle('hidden') === false;
+  document.getElementById('btnSettings').classList.toggle('active', open);
 }
 function triToSelect(v){ return v===true?'true':(v===false?'false':'inherit'); }
 function selectToTri(v){ return v==='true'?true:(v==='false'?false:null); }
@@ -385,12 +485,7 @@ async function loadOverview(){
   document.getElementById('kLinks').textContent = snap.totalActiveLinks;
   document.getElementById('kComm').textContent = snap.totalCommissions;
   populateGlobalSettings(snap.globalSettings);
-  const um = document.getElementById('usageMap');
-  um.innerHTML = snap.regionUsageMap.length ? snap.regionUsageMap.map(r =>
-    '<div class="region"><b>' + r.region + '</b><div style="font-size:12px;color:var(--mut)">' +
-    r.accountCount + ' accounts • ' + r.activeLinks + ' links</div><div style="margin-top:6px;font-weight:700">' +
-    mb(r.storageUsedBytes) + '</div></div>'
-  ).join('') : '<div style="color:var(--mut)">No accounts provisioned yet.</div>';
+  renderWorldMap(snap.regionUsageMap);
   renderAccounts();
 }
 function renderAccounts(){
@@ -401,10 +496,10 @@ function renderAccounts(){
     const pct = a.effectiveLimits.maxStorageBytes ? Math.min(100, Math.round(100*a.storageUsedBytes/a.effectiveLimits.maxStorageBytes)) : 0;
     return '<tr><td><b>'+a.email+'</b><div style="font-size:11px;color:var(--mut)">'+a.region+(a.suspended?' • SUSPENDED':'')+'</div></td>'+
       '<td><span class="pill '+(a.planTier==='FREE'?'':'ok')+'">'+a.planTier+'</span></td>'+
-      '<td>'+mb(a.storageUsedBytes)+' / '+mb(a.effectiveLimits.maxStorageBytes)+'<div class="bar"><i style="width:'+pct+'%"></i></div></td>'+
+      '<td><div style="font-weight:700;margin-bottom:2px">'+mb(a.storageUsedBytes)+' / '+mb(a.effectiveLimits.maxStorageBytes)+'</div>'+wavyBarSvg(pct)+'</td>'+
       '<td>'+a.activeLinksCount+'/'+a.effectiveLimits.maxRequestLinks+' links • '+a.totalCommissionsCount+' comm</td>'+
       '<td>'+a.effectiveLimits.maxMessageChars+'ch • AI:'+(a.effectiveLimits.aiTradeEstimationEnabled?'ON':'OFF')+' • Img:'+(a.effectiveLimits.commissionImagesEnabled?'ON':'OFF')+'</td>'+
-      '<td><button class="sec" onclick="openEdit(\''+a.tenantId+'\')">Edit</button></td></tr>';
+      '<td><button class="sec" style="height:34px;padding:0 14px" onclick="openEdit(\''+a.tenantId+'\')">Edit</button></td></tr>';
   }).join('') || '<tr><td colspan="6" style="color:var(--mut)">No accounts found.</td></tr>';
 }
 function openEdit(id){

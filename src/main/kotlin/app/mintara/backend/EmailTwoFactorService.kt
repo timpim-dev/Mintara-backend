@@ -59,10 +59,24 @@ fun interface EmailOtpSender {
     fun sendOtpEmail(toEmail: String, code: String, purpose: String)
 }
 
+fun interface TransactionalEmailSender {
+    fun sendEmail(toEmail: String, subject: String, textBody: String)
+}
+
 class SmtpEmailOtpSender(
     private val config: SmtpConfig,
-) : EmailOtpSender {
+) : EmailOtpSender, TransactionalEmailSender {
     override fun sendOtpEmail(toEmail: String, code: String, purpose: String) {
+        sendEmail(
+            toEmail = toEmail,
+            subject = "Mintara Verification Code: $code",
+            textBody = "Your Mintara $purpose verification code is:\n\n" +
+                "    $code\n\n" +
+                "This code expires in 10 minutes. Never share it with anyone.",
+        )
+    }
+
+    override fun sendEmail(toEmail: String, subject: String, textBody: String) {
         val props = Properties().apply {
             put("mail.smtp.auth", "true")
             put("mail.smtp.host", config.host)
@@ -86,13 +100,8 @@ class SmtpEmailOtpSender(
         val msg = MimeMessage(session).apply {
             setFrom(InternetAddress(config.fromAddress))
             setRecipients(Message.RecipientType.TO, InternetAddress.parse(toEmail, false))
-            subject = "Mintara Verification Code: $code"
-            setText(
-                "Your Mintara $purpose verification code is:\n\n" +
-                    "    $code\n\n" +
-                    "This code expires in 10 minutes. Never share it with anyone.",
-                "UTF-8",
-            )
+            this.subject = subject
+            setText(textBody, "UTF-8")
         }
         Transport.send(msg)
     }

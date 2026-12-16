@@ -157,7 +157,11 @@ internal fun Route.registerFeatureQuotaRoutes(store: TenantIsolatedStore) {
             )
         }
         val saved = store.recordCommissionMessage(tenantId, commissionId, req.senderRole, trimmed)
-        call.respond(HttpStatusCode.Created, saved)
+        val finalMsgId = req.messageId?.takeIf { it.isNotBlank() } ?: saved.messageId
+        store.findSubmissionForTenant(tenantId, commissionId)?.let { sub ->
+            store.appendSyncedWebChatMessage(sub, req.senderRole, trimmed, preferredMessageId = finalMsgId)
+        }
+        call.respond(HttpStatusCode.Created, saved.copy(messageId = finalMsgId))
     }
 
     get("/api/v1/commissions/submissions") {

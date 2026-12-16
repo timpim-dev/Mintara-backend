@@ -80,7 +80,7 @@
       </div>
       <div class="row2">
         <div class="field"><label>Your Name *</label><input id="cName" placeholder="Alex" autocomplete="name"/></div>
-        <div class="field"><label>Contact (Email / Discord / @) *</label><input id="cContact" placeholder="@alex or email"/></div>
+        <div class="field"><label>Your Email (Tracking &amp; Chat) *</label><input id="cContact" type="email" placeholder="alex@example.com" autocomplete="email"/></div>
       </div>
       <div class="field"><label>What would you like commissioned? *</label><input id="cItem" placeholder="e.g. Custom 3D printed prop / Character art"/></div>
       <div class="row2">
@@ -102,8 +102,9 @@
 
     <div id="doneCard" class="okcard hidden">
       <div class="badge">Request Sent</div>
-      <h2>Received by Creator!</h2>
-      <p id="doneMsg" style="margin:0 0 12px;font-size:14px;opacity:.92"></p>
+      <h2>Tracking Link Sent!</h2>
+      <p id="doneMsg" style="margin:0 0 14px;font-size:14.5px;opacity:.94"></p>
+      <a id="trackBtn" href="#" class="cta" style="display:inline-flex;align-items:center;justify-content:center;text-decoration:none;margin-bottom:12px">Open Order &amp; Live Chat</a>
       <div style="background:rgba(0,0,0,.22);border-radius:16px;padding:10px 14px;font-size:12.5px">
         Reference ID: <b id="refId"></b>
       </div>
@@ -138,7 +139,11 @@ async function submitRequest(){
   const notes = document.getElementById('cNotes').value.trim();
   const privacyAccepted = document.getElementById('cPriv').checked;
   if(!customerName || !customerContact || !requestedItem){
-    err.textContent = 'Please fill in your name, contact handle/email, and requested item.';
+    err.textContent = 'Please fill in your name, email address, and requested item.';
+    return;
+  }
+  if(!customerContact.includes('@') || !customerContact.split('@')[1].includes('.')){
+    err.textContent = 'Enter a valid email address so we can send your order tracking & chat link.';
     return;
   }
   if(!privacyAccepted){
@@ -172,8 +177,16 @@ async function submitRequest(){
       return;
     }
     document.getElementById('formCard').classList.add('hidden');
-    document.getElementById('doneMsg').textContent = data.message || 'Your request is queued for maker review.';
+    document.getElementById('doneMsg').textContent = data.message || 'We sent your tracking & live chat link to ' + customerContact + '.';
     document.getElementById('refId').textContent = data.submissionId || 'Submitted';
+    const trackBtn = document.getElementById('trackBtn');
+    if(data.trackingPath){
+      const prefix = location.pathname.startsWith('/api/') ? '/api' : '';
+      trackBtn.href = prefix + data.trackingPath;
+      trackBtn.classList.remove('hidden');
+    } else {
+      trackBtn.classList.add('hidden');
+    }
     document.getElementById('doneCard').classList.remove('hidden');
   }catch(_){
     err.textContent = 'Network error—please check your connection and try again.';

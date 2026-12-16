@@ -169,6 +169,7 @@ internal data class PersistedStoreSnapshot(
     val revokedAdminSessionNonces: Set<String> = emptySet(),
     val publicLinks: List<StoredPublicLink> = emptyList(),
     val webSubmissions: List<StoredWebSubmission> = emptyList(),
+    val webChatMessages: List<StoredWebChatMessage> = emptyList(),
 )
 
 internal object AdminSessionSigner {

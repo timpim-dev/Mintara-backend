@@ -44,7 +44,12 @@ internal object BackendAiEstimator {
         req: AiTradeEstimateRequest,
         currency: String,
     ): AiTradeEstimateResponse {
-        val cleanModel = if (model.startsWith("gpt-")) "gemini-2.5-flash" else model
+        val primaryModel = if (model.startsWith("gpt-")) "gemini-2.5-flash" else model.trim()
+        val candidates = buildList {
+            add(primaryModel)
+            if (!primaryModel.endsWith("-preview")) add("$primaryModel-preview")
+            add("gemini-2.5-flash")
+        }.distinct()
         val body = buildJsonObject {
             put(
                 "contents",
@@ -62,19 +67,28 @@ internal object BackendAiEstimator {
                 },
             )
         }.toString()
-        val uri = URI.create("https://generativelanguage.googleapis.com/v1beta/models/$cleanModel:generateContent?key=$apiKey")
-        val httpReq = HttpRequest.newBuilder(uri)
-            .timeout(Duration.ofSeconds(12))
-            .header("Content-Type", "application/json")
-            .POST(HttpRequest.BodyPublishers.ofString(body))
-            .build()
-        val resp = httpClient.send(httpReq, HttpResponse.BodyHandlers.ofString())
-        require(resp.statusCode() in 200..299) { "Gemini HTTP ${resp.statusCode()}" }
-        val text = json.parseToJsonElement(resp.body()).jsonObject["candidates"]
-            ?.jsonArray?.firstOrNull()?.jsonObject
-            ?.get("content")?.jsonObject?.get("parts")?.jsonArray?.firstOrNull()?.jsonObject
-            ?.get("text")?.jsonPrimitive?.content.orEmpty()
-        return parseModelJson(req.itemTitle.trim(), currency, text, cleanModel)
+        var lastStatus = 0
+        for (candidate in candidates) {
+            val uri = URI.create(
+                "https://generativelanguage.googleapis.com/v1beta/models/$candidate:generateContent?key=$apiKey",
+            )
+            val httpReq = HttpRequest.newBuilder(uri)
+                .timeout(Duration.ofSeconds(12))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(body))
+                .build()
+            val resp = httpClient.send(httpReq, HttpResponse.BodyHandlers.ofString())
+            lastStatus = resp.statusCode()
+            if (lastStatus in 200..299) {
+                val text = json.parseToJsonElement(resp.body()).jsonObject["candidates"]
+                    ?.jsonArray?.firstOrNull()?.jsonObject
+                    ?.get("content")?.jsonObject?.get("parts")?.jsonArray?.firstOrNull()?.jsonObject
+                    ?.get("text")?.jsonPrimitive?.content.orEmpty()
+                return parseModelJson(req.itemTitle.trim(), currency, text, candidate)
+            }
+            if (lastStatus != 404) break
+        }
+        error("Gemini HTTP $lastStatus")
     }
 
     private fun queryOpenAi(
@@ -145,8 +159,7 @@ internal object BackendAiEstimator {
         val suffix = if (hasKey) {
             "Fallback variance estimate (upstream AI provider unreachable)."
         } else {
-            "Condition-adjusted estimate (add a Gemini or OpenAI API key in Admin Global Settings " +
-                "or App Settings for live AI market lookup)."
+            "Condition-adjusted estimate (configure your Gemini or OpenAI API key in Admin Global Settings for live AI lookup)."
         }
         return AiTradeEstimateResponse(
             itemTitle = req.itemTitle.trim(),

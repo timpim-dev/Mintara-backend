@@ -217,6 +217,20 @@ data class StoredWebSubmission(
     val budgetMinor: Long = 0L,
     val currencyCode: String = "USD",
     val createdAtUtc: Long = 0L,
+    val linkTitle: String = "Commission Request",
+    val trackingTokenHash: String = "",
+    val trackingPath: String = "",
+    var status: String = "REQUESTED",
+    var quotedPriceMinor: Long = 0L,
+)
+
+@Serializable
+data class StoredWebChatMessage(
+    val messageId: String,
+    val submissionId: String,
+    val senderRole: String,
+    val body: String,
+    val sentAtUtc: Long,
 )
 
 @Serializable
