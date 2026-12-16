@@ -191,6 +191,7 @@ data class AdminDashboardSnapshot(
     val totalCommissions: Int,
     val regionUsageMap: List<RegionUsageBucket>,
     val accounts: List<AccountSummaryView>,
+    val globalSettings: GlobalServerSettings = GlobalServerSettings(),
 )
 
 internal data class StoredAccount(
@@ -206,8 +207,8 @@ internal data class StoredAccount(
     var lastActiveUtc: Long,
     var customOverrides: CustomAccountOverrides = CustomAccountOverrides(),
 ) {
-    fun effectiveLimits(): AccountQuotaLimits =
-        customOverrides.applyTo(AccountQuotaLimits.defaultsFor(planTier))
+    fun effectiveLimits(settings: GlobalServerSettings = GlobalServerSettings()): AccountQuotaLimits =
+        customOverrides.applyTo(settings.defaultsFor(planTier))
 }
 
 internal object PasswordHasher {

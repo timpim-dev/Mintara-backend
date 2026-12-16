@@ -1,0 +1,188 @@
+package app.mintara.backend
+
+import kotlinx.serialization.Serializable
+import java.security.MessageDigest
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
+
+@Serializable
+data class GlobalServerSettings(
+    val instanceName: String = "Mintara Cloud",
+    val announcementBanner: String = "",
+    val allowNewRegistrations: Boolean = true,
+    val defaultNewAccountPlan: PlanTier = PlanTier.FREE,
+    val requireUserEmail2fa: Boolean? = null,
+    val requireAdminEmail2fa: Boolean? = null,
+    val adminSessionDays: Int = 30,
+    val freeMaxStorageMb: Long = 25L,
+    val freeMaxRequestLinks: Int = 5,
+    val freeMaxCommissionsPerLink: Int = 10,
+    val freeMaxMessageChars: Int = 200,
+    val freeMaxDevices: Int = 2,
+    val freeAiTradeEstimation: Boolean = false,
+    val freeCommissionImages: Boolean = false,
+    val proMaxStorageMb: Long = 500L,
+    val proMaxRequestLinks: Int = 50,
+    val proMaxCommissionsPerLink: Int = 200,
+    val proMaxMessageChars: Int = 500,
+    val proMaxDevices: Int = 10,
+    val proAiTradeEstimation: Boolean = true,
+    val proCommissionImages: Boolean = true,
+) {
+    fun sanitized(): GlobalServerSettings = copy(
+        instanceName = instanceName.trim().ifBlank { "Mintara Cloud" }.take(80),
+        announcementBanner = announcementBanner.trim().take(280),
+        adminSessionDays = adminSessionDays.coerceIn(1, 90),
+        freeMaxStorageMb = freeMaxStorageMb.coerceIn(1L, 1_048_576L),
+        freeMaxRequestLinks = freeMaxRequestLinks.coerceIn(1, 10_000),
+        freeMaxCommissionsPerLink = freeMaxCommissionsPerLink.coerceIn(1, 100_000),
+        freeMaxMessageChars = freeMaxMessageChars.coerceIn(50, 20_000),
+        freeMaxDevices = freeMaxDevices.coerceIn(1, 100),
+        proMaxStorageMb = proMaxStorageMb.coerceIn(1L, 1_048_576L),
+        proMaxRequestLinks = proMaxRequestLinks.coerceIn(1, 100_000),
+        proMaxCommissionsPerLink = proMaxCommissionsPerLink.coerceIn(1, 1_000_000),
+        proMaxMessageChars = proMaxMessageChars.coerceIn(50, 50_000),
+        proMaxDevices = proMaxDevices.coerceIn(1, 500),
+    )
+
+    fun defaultsFor(tier: PlanTier): AccountQuotaLimits = when (tier) {
+        PlanTier.FREE -> AccountQuotaLimits(
+            tierName = "Free",
+            maxRequestLinks = freeMaxRequestLinks,
+            maxCommissionsPerLink = freeMaxCommissionsPerLink,
+            maxMessageChars = freeMaxMessageChars,
+            aiTradeEstimationEnabled = freeAiTradeEstimation,
+            commissionImagesEnabled = freeCommissionImages,
+            maxStorageBytes = freeMaxStorageMb * AccountQuotaLimits.BYTES_PER_MB,
+            maxDevices = freeMaxDevices,
+            maxUploadFileBytes = 5L * AccountQuotaLimits.BYTES_PER_MB,
+        )
+        PlanTier.PRO_MONTHLY, PlanTier.PRO_YEARLY, PlanTier.SELF_HOSTED -> AccountQuotaLimits(
+            tierName = tier.displayName,
+            maxRequestLinks = proMaxRequestLinks,
+            maxCommissionsPerLink = proMaxCommissionsPerLink,
+            maxMessageChars = proMaxMessageChars,
+            aiTradeEstimationEnabled = proAiTradeEstimation,
+            commissionImagesEnabled = proCommissionImages,
+            maxStorageBytes = proMaxStorageMb * AccountQuotaLimits.BYTES_PER_MB,
+            maxDevices = proMaxDevices,
+            maxUploadFileBytes = 25L * AccountQuotaLimits.BYTES_PER_MB,
+        )
+    }
+
+    fun isUserEmail2faEnabled(config: BackendConfig): Boolean =
+        requireUserEmail2fa ?: config.requireEmail2fa
+
+    fun isAdminEmail2faEnabled(config: BackendConfig): Boolean =
+        requireAdminEmail2fa ?: config.requireEmail2fa
+}
+
+@Serializable
+data class AdminCreateAccountRequest(
+    val email: String,
+    val password: String,
+    val region: String = "EU",
+    val planTier: PlanTier = PlanTier.FREE,
+)
+
+@Serializable
+internal data class PersistedAccountRecord(
+    val tenantId: String,
+    val email: String,
+    val passwordHash: String,
+    val planTier: PlanTier = PlanTier.FREE,
+    val region: String = "EU",
+    val suspended: Boolean = false,
+    val storageUsedBytes: Long = 0L,
+    val totalMessagesCount: Int = 0,
+    val createdAtUtc: Long,
+    val lastActiveUtc: Long,
+    val customOverrides: CustomAccountOverrides = CustomAccountOverrides(),
+) {
+    fun toStoredAccount(): StoredAccount = StoredAccount(
+        tenantId = tenantId,
+        email = email,
+        passwordHash = passwordHash,
+        planTier = planTier,
+        region = region,
+        suspended = suspended,
+        storageUsedBytes = storageUsedBytes,
+        totalMessagesCount = totalMessagesCount,
+        createdAtUtc = createdAtUtc,
+        lastActiveUtc = lastActiveUtc,
+        customOverrides = customOverrides,
+    )
+
+    companion object {
+        fun fromStored(acc: StoredAccount): PersistedAccountRecord = PersistedAccountRecord(
+            tenantId = acc.tenantId,
+            email = acc.email,
+            passwordHash = acc.passwordHash,
+            planTier = acc.planTier,
+            region = acc.region,
+            suspended = acc.suspended,
+            storageUsedBytes = acc.storageUsedBytes,
+            totalMessagesCount = acc.totalMessagesCount,
+            createdAtUtc = acc.createdAtUtc,
+            lastActiveUtc = acc.lastActiveUtc,
+            customOverrides = acc.customOverrides,
+        )
+    }
+}
+
+@Serializable
+internal data class PersistedStoreSnapshot(
+    val globalSettings: GlobalServerSettings = GlobalServerSettings(),
+    val accounts: List<PersistedAccountRecord> = emptyList(),
+    val validTokens: Map<String, String> = emptyMap(),
+    val revokedAdminSessionNonces: Set<String> = emptySet(),
+)
+
+internal object AdminSessionSigner {
+    private const val PREFIX = "mas1"
+
+    fun issueToken(config: BackendConfig, ttlDays: Int, nowEpochSec: Long = System.currentTimeMillis() / 1000L): String {
+        val expiresAt = nowEpochSec + (ttlDays.coerceIn(1, 90).toLong() * 86_400L)
+        val nonce = BackendIdGenerator.randomHexToken(16)
+        val payload = "$PREFIX.$expiresAt.$nonce"
+        val sig = hmacHex(signingKey(config), payload)
+        return "$payload.$sig"
+    }
+
+    fun verifyAndExtractNonce(
+        token: String?,
+        config: BackendConfig,
+        revokedNonces: Set<String>,
+        nowEpochSec: Long = System.currentTimeMillis() / 1000L,
+    ): String? {
+        val parts = token?.trim()?.split('.') ?: return null
+        val expiresAt = parts.getOrNull(1)?.toLongOrNull()
+        val nonce = parts.getOrNull(2).orEmpty()
+        val providedSig = parts.getOrNull(3).orEmpty()
+        val structurallyValid = parts.size == 4 && parts[0] == PREFIX &&
+            expiresAt != null && nonce.isNotBlank() && nonce !in revokedNonces && nowEpochSec < expiresAt
+        if (!structurallyValid) return null
+        val expectedSig = hmacHex(signingKey(config), "$PREFIX.$expiresAt.$nonce")
+        val matches = MessageDigest.isEqual(
+            providedSig.lowercase().toByteArray(Charsets.UTF_8),
+            expectedSig.toByteArray(Charsets.UTF_8),
+        )
+        return if (matches) nonce else null
+    }
+
+    private fun signingKey(config: BackendConfig): ByteArray =
+        "${config.jwtSecret}:admin-session:${config.adminBootstrapToken}:${config.adminDomain.lowercase()}"
+            .toByteArray(Charsets.UTF_8)
+
+    private fun hmacHex(key: ByteArray, message: String): String {
+        val mac = Mac.getInstance("HmacSHA256")
+        mac.init(SecretKeySpec(key, "HmacSHA256"))
+        return mac.doFinal(message.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
+    }
+}
+
+internal fun TenantIsolatedStore.revokeAdminSessionNonce(nonce: String) {
+    if (nonce.isNotBlank() && revokedAdminNonces.add(nonce)) {
+        persistState()
+    }
+}

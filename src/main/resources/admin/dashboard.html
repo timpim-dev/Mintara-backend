@@ -18,7 +18,7 @@
   .s1{width:380px;height:380px;top:-90px;right:-70px}
   .s2{width:300px;height:300px;bottom:-60px;left:-70px;background:#74b9ff;opacity:.035;animation-duration:84s;animation-direction:reverse}
   @keyframes spin{from{transform:rotate(0)}to{transform:rotate(360deg)}}
-  .wrap{position:relative;z-index:1;max-width:1160px;margin:0 auto;padding:18px 16px 48px}
+  .wrap{position:relative;z-index:1;max-width:1180px;margin:0 auto;padding:18px 16px 48px}
   .topbar{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;margin-bottom:16px}
   .brand{display:flex;align-items:center;gap:10px;background:var(--surf);padding:8px 16px;border-radius:999px;font-weight:800}
   .dot{width:12px;height:12px;border-radius:50%;background:var(--lime)}
@@ -33,7 +33,11 @@
   .card{background:var(--surf);border-radius:var(--rad);padding:18px 20px;margin-bottom:14px}
   .card h3{margin:0 0 10px;font-size:18px;font-weight:800}
   .row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+  .sgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin-top:10px}
+  .subbox{background:var(--surf2);border-radius:20px;padding:14px 16px}
+  .subbox h4{margin:0 0 10px;font-size:14px;color:var(--lime-fg)}
   input,select,button{font:inherit;border-radius:14px;border:1px solid #32382a;background:var(--surf2);color:var(--txt);padding:10px 12px}
+  .subbox input,.subbox select{background:var(--surf)}
   button{cursor:pointer;font-weight:700;border:none;background:var(--lime);color:#142105}
   button.sec{background:var(--surf2);color:var(--txt);border:1px solid #394030}
   button.danger{background:#5c1919;color:#ffdada}
@@ -51,6 +55,7 @@
   .field{display:flex;flex-direction:column;gap:4px;margin-bottom:10px}
   .field label{font-size:12px;color:var(--mut);font-weight:600}
   .err{color:var(--err);font-size:13px;margin-top:6px}
+  .okmsg{color:var(--lime-fg);font-size:13px;font-weight:700}
 </style>
 </head>
 <body>
@@ -59,7 +64,7 @@
   <div id="loginView" class="login-box">
     <div class="brand" style="width:fit-content;margin-bottom:14px"><span class="dot"></span>Mintara Cloud Control</div>
     <h2 style="margin:0 0 6px">Secure Admin Sign-In</h2>
-    <p style="margin:0 0 14px;color:var(--mut);font-size:13px">Verified domain: <b>{{ADMIN_DOMAIN}}</b> • API endpoint: <code>/api/v1</code></p>
+    <p style="margin:0 0 14px;color:var(--mut);font-size:13px">Verified domain: <b>{{ADMIN_DOMAIN}}</b> • Persistent encrypted session</p>
     <div id="stepToken">
       <div class="field"><label>Admin Bootstrap Token</label><input id="tok" type="password" placeholder="MINTARA_ADMIN_BOOTSTRAP_TOKEN"/></div>
       <button style="width:100%" onclick="doLogin()">Unlock Dashboard</button>
@@ -76,11 +81,13 @@
   <div id="dashView" class="hidden">
     <div class="topbar">
       <div class="row">
-        <div class="brand"><span class="dot"></span>Mintara Cloud Control</div>
+        <div class="brand"><span class="dot"></span><span id="instTitle">Mintara Cloud Control</span></div>
         <span id="tagPill" class="pill">Checking tag…</span>
         <span id="dbPill" class="pill">DB: …</span>
+        <span id="sessPill" class="pill ok">30d Persistent Session</span>
       </div>
       <div class="row">
+        <button class="sec" onclick="toggleSettingsPanel()">Global Settings</button>
         <button class="sec" onclick="loadOverview()">Refresh</button>
         <button class="danger" onclick="doLogout()">Sign Out</button>
       </div>
@@ -89,8 +96,66 @@
     <div class="grid">
       <div class="bento lime"><div><h2 id="kAcc">0</h2><div class="lbl">Accounts</div></div><div id="kPlanSplit" class="sub">0 Free • 0 Pro</div></div>
       <div class="bento blue"><div><h2 id="kSto">0 MB</h2><div class="lbl">Storage Used</div></div><div id="kStoCap" class="sub">Quota: 0 MB</div></div>
-      <div class="bento plum"><div><h2 id="kLinks">0</h2><div class="lbl">Active Request Links</div></div><div class="sub">Free max 5 • Pro max 50</div></div>
-      <div class="bento rust"><div><h2 id="kComm">0</h2><div class="lbl">Commissions</div></div><div class="sub">Free 10/link • Pro 200/link</div></div>
+      <div class="bento plum"><div><h2 id="kLinks">0</h2><div class="lbl">Active Request Links</div></div><div id="kLinksSub" class="sub">Free max 5 • Pro max 50</div></div>
+      <div class="bento rust"><div><h2 id="kComm">0</h2><div class="lbl">Commissions</div></div><div id="kCommSub" class="sub">Free 10/link • Pro 200/link</div></div>
+    </div>
+
+    <div id="settingsCard" class="card">
+      <div class="row" style="justify-content:space-between;margin-bottom:8px">
+        <div>
+          <h3 style="margin:0">Global Server Settings</h3>
+          <div style="font-size:12px;color:var(--mut)">Live server policies, registration &amp; 2FA rules, and default Free / Pro quotas (persisted across restarts)</div>
+        </div>
+        <div class="row">
+          <span id="gsMsg" class="okmsg"></span>
+          <button onclick="saveGlobalSettings()">Save Global Settings</button>
+        </div>
+      </div>
+      <div class="sgrid">
+        <div class="field"><label>Instance Name</label><input id="gsName" placeholder="Mintara Cloud"/></div>
+        <div class="field"><label>Announcement / Plan Banner</label><input id="gsBanner" placeholder="Optional banner shown in capabilities"/></div>
+        <div class="field"><label>Default Plan for New Sign-Ups</label>
+          <select id="gsDefPlan"><option value="FREE">Free</option><option value="PRO_MONTHLY">Pro (Monthly)</option><option value="PRO_YEARLY">Pro (Yearly)</option><option value="SELF_HOSTED">Self-Hosted Pro</option></select>
+        </div>
+        <div class="field"><label>Admin Session Lifetime (Days)</label><input id="gsSessDays" type="number" min="1" max="90"/></div>
+        <div class="field"><label>User Account Email 2FA</label>
+          <select id="gsUser2fa"><option value="inherit">Inherit .env</option><option value="true">Always Require 2FA</option><option value="false">Disabled</option></select>
+        </div>
+        <div class="field"><label>Admin Dashboard Email 2FA</label>
+          <select id="gsAdmin2fa"><option value="inherit">Inherit .env</option><option value="true">Always Require 2FA</option><option value="false">Disabled</option></select>
+        </div>
+      </div>
+      <div class="row" style="margin:4px 0 12px">
+        <label style="font-size:13px;font-weight:600"><input id="gsAllowReg" type="checkbox"/> Allow public account sign-ups in mobile app</label>
+      </div>
+      <div class="sgrid" style="grid-template-columns:repeat(auto-fit,minmax(280px,1fr))">
+        <div class="subbox">
+          <h4>Default Free Plan Quotas</h4>
+          <div class="sgrid" style="grid-template-columns:1fr 1fr">
+            <div class="field"><label>Storage (MB)</label><input id="gsFStorage" type="number" min="1"/></div>
+            <div class="field"><label>Max Request Links</label><input id="gsFLinks" type="number" min="1"/></div>
+            <div class="field"><label>Commissions / Link</label><input id="gsFComm" type="number" min="1"/></div>
+            <div class="field"><label>Message Chars</label><input id="gsFChars" type="number" min="50"/></div>
+          </div>
+          <div class="row" style="font-size:12px">
+            <label><input id="gsFAi" type="checkbox"/> AI Trade Estimation</label>
+            <label><input id="gsFImg" type="checkbox"/> Commission Images</label>
+          </div>
+        </div>
+        <div class="subbox">
+          <h4>Default Pro / Self-Hosted Quotas</h4>
+          <div class="sgrid" style="grid-template-columns:1fr 1fr">
+            <div class="field"><label>Storage (MB)</label><input id="gsPStorage" type="number" min="1"/></div>
+            <div class="field"><label>Max Request Links</label><input id="gsPLinks" type="number" min="1"/></div>
+            <div class="field"><label>Commissions / Link</label><input id="gsPComm" type="number" min="1"/></div>
+            <div class="field"><label>Message Chars</label><input id="gsPChars" type="number" min="50"/></div>
+          </div>
+          <div class="row" style="font-size:12px">
+            <label><input id="gsPAi" type="checkbox"/> AI Trade Estimation</label>
+            <label><input id="gsPImg" type="checkbox"/> Commission Images</label>
+          </div>
+        </div>
+      </div>
     </div>
 
     <div class="card">
@@ -100,7 +165,7 @@
 
     <div class="card">
       <div class="row" style="justify-content:space-between;margin-bottom:12px">
-        <h3 style="margin:0">Account & Plan Manager</h3>
+        <h3 style="margin:0">Account &amp; Plan Manager</h3>
         <div class="row">
           <input id="search" placeholder="Filter email or region…" oninput="renderAccounts()"/>
           <button onclick="openCreate()">+ Add Account</button>
@@ -145,6 +210,9 @@
     <h3 style="margin-top:0">Provision Account</h3>
     <div class="field"><label>Email</label><input id="caEmail" type="email"/></div>
     <div class="field"><label>Temporary Password (min 8 chars)</label><input id="caPass" type="password"/></div>
+    <div class="field"><label>Plan Tier</label>
+      <select id="caPlan"><option value="FREE">Free</option><option value="PRO_MONTHLY">Pro (Monthly)</option><option value="PRO_YEARLY">Pro (Yearly)</option><option value="SELF_HOSTED">Self-Hosted Pro</option></select>
+    </div>
     <div class="field"><label>Region</label><select id="caRegion"><option>EU</option><option>NA</option><option>APAC</option><option>LATAM</option></select></div>
     <div id="caErr" class="err"></div>
     <div class="row" style="justify-content:flex-end;margin-top:12px">
@@ -155,9 +223,19 @@
 </div>
 
 <script>
+const SESSION_KEY = 'mintara_admin_session_v1';
 let snap = null;
 let pendingAdminChallenge = null;
 const mb = b => (b / (1024*1024)).toFixed(1) + ' MB';
+
+function getStoredSession(){ try{return localStorage.getItem(SESSION_KEY)||'';}catch(_){return '';} }
+function setStoredSession(tok){ try{if(tok)localStorage.setItem(SESSION_KEY,tok);else localStorage.removeItem(SESSION_KEY);}catch(_){} }
+async function apiFetch(url, opts={}){
+  const headers = Object.assign({}, opts.headers||{});
+  const tok = getStoredSession();
+  if(tok) headers['X-Admin-Session'] = tok;
+  return fetch(url, Object.assign({credentials:'same-origin'}, opts, {headers}));
+}
 function resetLogin(){
   pendingAdminChallenge = null;
   document.getElementById('stepOtp').classList.add('hidden');
@@ -166,7 +244,7 @@ function resetLogin(){
 }
 async function doLogin(){
   document.getElementById('loginErr').textContent='';
-  const r = await fetch('/api/v1/admin/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({adminToken:document.getElementById('tok').value})});
+  const r = await apiFetch('/api/v1/admin/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({adminToken:document.getElementById('tok').value})});
   const data = await r.json().catch(()=>({}));
   if(r.status===202 && data.requiresEmail2fa){
     pendingAdminChallenge = data.challengeId;
@@ -176,24 +254,96 @@ async function doLogin(){
     return;
   }
   if(!r.ok){document.getElementById('loginErr').textContent = data.error || 'Invalid admin token or unauthorized host.';return;}
+  if(data.sessionToken) setStoredSession(data.sessionToken);
   document.getElementById('loginView').classList.add('hidden');
   document.getElementById('dashView').classList.remove('hidden');
   loadOverview();
 }
 async function doVerify2fa(){
   document.getElementById('loginErr').textContent='';
-  const r = await fetch('/api/v1/admin/verify-2fa',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({challengeId:pendingAdminChallenge,code:document.getElementById('otpCode').value})});
+  const r = await apiFetch('/api/v1/admin/verify-2fa',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({challengeId:pendingAdminChallenge,code:document.getElementById('otpCode').value})});
   const data = await r.json().catch(()=>({}));
   if(!r.ok){document.getElementById('loginErr').textContent = data.error || 'Invalid 2FA code.';return;}
+  if(data.sessionToken) setStoredSession(data.sessionToken);
   resetLogin();
   document.getElementById('loginView').classList.add('hidden');
   document.getElementById('dashView').classList.remove('hidden');
   loadOverview();
 }
-async function doLogout(){await fetch('/api/v1/admin/logout',{method:'POST'});location.reload();}
+async function doLogout(){
+  await apiFetch('/api/v1/admin/logout',{method:'POST'});
+  setStoredSession('');
+  location.reload();
+}
+function toggleSettingsPanel(){
+  document.getElementById('settingsCard').classList.toggle('hidden');
+}
+function triToSelect(v){ return v===true?'true':(v===false?'false':'inherit'); }
+function selectToTri(v){ return v==='true'?true:(v==='false'?false:null); }
+function populateGlobalSettings(gs){
+  if(!gs) return;
+  document.getElementById('instTitle').textContent = gs.instanceName || 'Mintara Cloud Control';
+  document.getElementById('sessPill').textContent = (gs.adminSessionDays||30) + 'd Persistent Session';
+  document.getElementById('kLinksSub').textContent = 'Free max '+gs.freeMaxRequestLinks+' • Pro max '+gs.proMaxRequestLinks;
+  document.getElementById('kCommSub').textContent = 'Free '+gs.freeMaxCommissionsPerLink+'/link • Pro '+gs.proMaxCommissionsPerLink+'/link';
+  document.getElementById('gsName').value = gs.instanceName || '';
+  document.getElementById('gsBanner').value = gs.announcementBanner || '';
+  document.getElementById('gsDefPlan').value = gs.defaultNewAccountPlan || 'FREE';
+  document.getElementById('gsSessDays').value = gs.adminSessionDays || 30;
+  document.getElementById('gsUser2fa').value = triToSelect(gs.requireUserEmail2fa);
+  document.getElementById('gsAdmin2fa').value = triToSelect(gs.requireAdminEmail2fa);
+  document.getElementById('gsAllowReg').checked = gs.allowNewRegistrations !== false;
+  document.getElementById('gsFStorage').value = gs.freeMaxStorageMb;
+  document.getElementById('gsFLinks').value = gs.freeMaxRequestLinks;
+  document.getElementById('gsFComm').value = gs.freeMaxCommissionsPerLink;
+  document.getElementById('gsFChars').value = gs.freeMaxMessageChars;
+  document.getElementById('gsFAi').checked = !!gs.freeAiTradeEstimation;
+  document.getElementById('gsFImg').checked = !!gs.freeCommissionImages;
+  document.getElementById('gsPStorage').value = gs.proMaxStorageMb;
+  document.getElementById('gsPLinks').value = gs.proMaxRequestLinks;
+  document.getElementById('gsPComm').value = gs.proMaxCommissionsPerLink;
+  document.getElementById('gsPChars').value = gs.proMaxMessageChars;
+  document.getElementById('gsPAi').checked = !!gs.proAiTradeEstimation;
+  document.getElementById('gsPImg').checked = !!gs.proCommissionImages;
+}
+async function saveGlobalSettings(){
+  const n = (id, def) => { const v = Number(document.getElementById(id).value); return Number.isFinite(v)&&v>0 ? v : def; };
+  const payload = {
+    instanceName: document.getElementById('gsName').value,
+    announcementBanner: document.getElementById('gsBanner').value,
+    allowNewRegistrations: document.getElementById('gsAllowReg').checked,
+    defaultNewAccountPlan: document.getElementById('gsDefPlan').value,
+    requireUserEmail2fa: selectToTri(document.getElementById('gsUser2fa').value),
+    requireAdminEmail2fa: selectToTri(document.getElementById('gsAdmin2fa').value),
+    adminSessionDays: n('gsSessDays', 30),
+    freeMaxStorageMb: n('gsFStorage', 25),
+    freeMaxRequestLinks: n('gsFLinks', 5),
+    freeMaxCommissionsPerLink: n('gsFComm', 10),
+    freeMaxMessageChars: n('gsFChars', 200),
+    freeAiTradeEstimation: document.getElementById('gsFAi').checked,
+    freeCommissionImages: document.getElementById('gsFImg').checked,
+    proMaxStorageMb: n('gsPStorage', 500),
+    proMaxRequestLinks: n('gsPLinks', 50),
+    proMaxCommissionsPerLink: n('gsPComm', 200),
+    proMaxMessageChars: n('gsPChars', 500),
+    proAiTradeEstimation: document.getElementById('gsPAi').checked,
+    proCommissionImages: document.getElementById('gsPImg').checked
+  };
+  const r = await apiFetch('/api/v1/admin/settings',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+  if(r.ok){
+    document.getElementById('gsMsg').textContent = 'Saved & persisted';
+    setTimeout(()=>{document.getElementById('gsMsg').textContent='';}, 2600);
+    loadOverview();
+  }
+}
 async function loadOverview(){
-  const r = await fetch('/api/v1/admin/overview');
-  if(r.status===401){document.getElementById('dashView').classList.add('hidden');document.getElementById('loginView').classList.remove('hidden');return;}
+  const r = await apiFetch('/api/v1/admin/overview');
+  if(r.status===401){
+    setStoredSession('');
+    document.getElementById('dashView').classList.add('hidden');
+    document.getElementById('loginView').classList.remove('hidden');
+    return;
+  }
   snap = await r.json();
   document.getElementById('loginView').classList.add('hidden');
   document.getElementById('dashView').classList.remove('hidden');
@@ -208,6 +358,7 @@ async function loadOverview(){
   document.getElementById('kStoCap').textContent = 'Quota: ' + mb(snap.totalStorageQuotaBytes);
   document.getElementById('kLinks').textContent = snap.totalActiveLinks;
   document.getElementById('kComm').textContent = snap.totalCommissions;
+  populateGlobalSettings(snap.globalSettings);
   const um = document.getElementById('usageMap');
   um.innerHTML = snap.regionUsageMap.length ? snap.regionUsageMap.map(r =>
     '<div class="region"><b>' + r.region + '</b><div style="font-size:12px;color:var(--mut)">' +
@@ -257,15 +408,18 @@ async function saveEdit(reset){
     customAiTradeEstimation:document.getElementById('emAi').checked,
     customCommissionImages:document.getElementById('emImg').checked
   };
-  await fetch('/api/v1/admin/accounts/'+id,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  await apiFetch('/api/v1/admin/accounts/'+id,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
   closeModal('editModal'); loadOverview();
 }
 function openCreate(){document.getElementById('caErr').textContent='';document.getElementById('createModal').classList.remove('hidden');}
 async function createAccount(){
-  const r = await fetch('/api/v1/auth/register',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
-    email:document.getElementById('caEmail').value,password:document.getElementById('caPass').value,region:document.getElementById('caRegion').value
+  const r = await apiFetch('/api/v1/admin/accounts',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+    email:document.getElementById('caEmail').value,
+    password:document.getElementById('caPass').value,
+    planTier:document.getElementById('caPlan').value,
+    region:document.getElementById('caRegion').value
   })});
-  if(!r.ok){const e = await r.json(); document.getElementById('caErr').textContent=e.error||'Failed'; return;}
+  if(!r.ok){const e = await r.json().catch(()=>({})); document.getElementById('caErr').textContent=e.error||'Failed'; return;}
   closeModal('createModal'); loadOverview();
 }
 function closeModal(id){document.getElementById(id).classList.add('hidden');}

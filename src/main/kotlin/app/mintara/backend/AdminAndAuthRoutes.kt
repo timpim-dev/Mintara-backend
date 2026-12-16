@@ -13,10 +13,11 @@ import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
 import io.ktor.server.routing.patch
 import io.ktor.server.routing.post
+import io.ktor.server.routing.put
 import java.security.MessageDigest
-import java.util.concurrent.ConcurrentHashMap
 
 private const val ADMIN_COOKIE_NAME = "mintara_admin_session"
+private const val ADMIN_SESSION_HEADER = "X-Admin-Session"
 
 internal fun Route.registerAuthRoutes(
     store: TenantIsolatedStore,
@@ -55,28 +56,33 @@ private suspend fun handleRegister(
     config: BackendConfig,
     twoFactor: EmailTwoFactorManager,
 ) {
+    val settings = store.globalSettings
     val req = call.receive<AuthRegisterRequest>()
     val email = req.email.trim().lowercase()
-    if (!email.contains("@") || req.password.length < 8) {
-        call.respond(HttpStatusCode.BadRequest, mapOf("error" to "Valid email and password (8+ chars) required"))
-        return
-    }
-    if (!config.requireEmail2fa) {
-        val session = store.registerAccount(email, req.password, req.region.ifBlank { "EU" })
-        if (session == null) {
-            call.respond(HttpStatusCode.Conflict, mapOf("error" to "Account already exists"))
-        } else {
-            call.respond(HttpStatusCode.Created, session)
+    when {
+        !settings.allowNewRegistrations ->
+            call.respond(HttpStatusCode.Forbidden, mapOf("error" to "Public account registration is currently disabled on this server"))
+        !email.contains("@") || req.password.length < 8 ->
+            call.respond(HttpStatusCode.BadRequest, mapOf("error" to "Valid email and password (8+ chars) required"))
+        !settings.isUserEmail2faEnabled(config) -> {
+            val session = store.registerAccount(email, req.password, req.region.ifBlank { "EU" })
+            if (session == null) {
+                call.respond(HttpStatusCode.Conflict, mapOf("error" to "Account already exists"))
+            } else {
+                call.respond(HttpStatusCode.Created, session)
+            }
         }
-        return
+        !twoFactor.isDeliveryConfigured ->
+            call.respond(HttpStatusCode.ServiceUnavailable, mapOf("error" to "Email 2FA is required, but server SMTP is not configured."))
+        else -> {
+            val tenantId = store.createAccountOnly(email, req.password, req.region.ifBlank { "EU" })
+            if (tenantId == null) {
+                call.respond(HttpStatusCode.Conflict, mapOf("error" to "Account already exists"))
+            } else {
+                respondWith2faChallenge(call, twoFactor, tenantId, email, "account sign-up")
+            }
+        }
     }
-    if (!twoFactor.isDeliveryConfigured) {
-        call.respond(HttpStatusCode.ServiceUnavailable, mapOf("error" to "Email 2FA is required, but server SMTP is not configured."))
-        return
-    }
-    val tenantId = store.createAccountOnly(email, req.password, req.region.ifBlank { "EU" })
-        ?: return call.respond(HttpStatusCode.Conflict, mapOf("error" to "Account already exists"))
-    respondWith2faChallenge(call, twoFactor, tenantId, email, "account sign-up")
 }
 
 private suspend fun handleLogin(
@@ -85,9 +91,10 @@ private suspend fun handleLogin(
     config: BackendConfig,
     twoFactor: EmailTwoFactorManager,
 ) {
+    val settings = store.globalSettings
     val req = call.receive<AuthLoginRequest>()
     val email = req.email.trim().lowercase()
-    if (!config.requireEmail2fa) {
+    if (!settings.isUserEmail2faEnabled(config)) {
         val session = store.authenticateAccount(email, req.password)
         if (session == null) {
             call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "Invalid email, password, or suspended account"))
@@ -184,8 +191,6 @@ internal fun Route.registerAdminDashboardRoutes(
     config: BackendConfig,
     twoFactor: EmailTwoFactorManager,
 ) {
-    val adminSessions = ConcurrentHashMap<String, Long>()
-
     get("/") {
         if (!isAllowedAdminHost(call, config)) {
             return@get call.respond(HttpStatusCode.Forbidden, mapOf("error" to "Admin dashboard restricted to ${config.adminDomain}"))
@@ -197,6 +202,15 @@ internal fun Route.registerAdminDashboardRoutes(
         call.respondText(AdminDashboardHtml.render(config.adminDomain), ContentType.Text.Html)
     }
 
+    registerAdminAuthEndpoints(store, config, twoFactor)
+    registerAdminManagementEndpoints(store, config)
+}
+
+private fun Route.registerAdminAuthEndpoints(
+    store: TenantIsolatedStore,
+    config: BackendConfig,
+    twoFactor: EmailTwoFactorManager,
+) {
     post("/api/v1/admin/login") {
         if (!isAllowedAdminHost(call, config)) {
             return@post call.respond(HttpStatusCode.Forbidden, mapOf("error" to "Unauthorized admin host"))
@@ -210,7 +224,7 @@ internal fun Route.registerAdminDashboardRoutes(
             return@post call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "Invalid admin credentials"))
         }
         val adminEmail = config.adminEmail
-        if (config.requireEmail2fa && !adminEmail.isNullOrBlank()) {
+        if (store.globalSettings.isAdminEmail2faEnabled(config) && !adminEmail.isNullOrBlank()) {
             if (!twoFactor.isDeliveryConfigured) {
                 return@post call.respond(
                     HttpStatusCode.ServiceUnavailable,
@@ -227,8 +241,8 @@ internal fun Route.registerAdminDashboardRoutes(
             }
             return@post call.respond(HttpStatusCode.Accepted, challenge)
         }
-        issueAdminCookie(call, adminSessions)
-        call.respond(HttpStatusCode.OK, mapOf("status" to "authenticated", "domain" to config.adminDomain))
+        val token = issuePersistentAdminSession(call, config, store)
+        call.respond(HttpStatusCode.OK, mapOf("status" to "authenticated", "domain" to config.adminDomain, "sessionToken" to token))
     }
 
     post("/api/v1/admin/verify-2fa") {
@@ -239,27 +253,67 @@ internal fun Route.registerAdminDashboardRoutes(
         when (val result = twoFactor.verifyChallenge(TwoFactorScope.ADMIN_DASHBOARD, req.challengeId, req.code)) {
             is OtpVerifyResult.Rejected -> call.respond(HttpStatusCode.Unauthorized, mapOf("error" to result.reason))
             is OtpVerifyResult.Verified -> {
-                issueAdminCookie(call, adminSessions)
-                call.respond(HttpStatusCode.OK, mapOf("status" to "authenticated", "domain" to config.adminDomain))
+                val token = issuePersistentAdminSession(call, config, store)
+                call.respond(HttpStatusCode.OK, mapOf("status" to "authenticated", "domain" to config.adminDomain, "sessionToken" to token))
             }
         }
     }
 
     post("/api/v1/admin/logout") {
-        call.request.cookies[ADMIN_COOKIE_NAME]?.let { adminSessions.remove(it) }
+        listOf(call.request.cookies[ADMIN_COOKIE_NAME], call.request.header(ADMIN_SESSION_HEADER))
+            .forEach { raw ->
+                AdminSessionSigner.verifyAndExtractNonce(raw, config, store.revokedAdminNonces)
+                    ?.let(store::revokeAdminSessionNonce)
+            }
         call.response.cookies.append(Cookie(name = ADMIN_COOKIE_NAME, value = "", maxAge = 0, path = "/"))
         call.respond(HttpStatusCode.OK, mapOf("status" to "logged_out"))
     }
+}
 
+private fun Route.registerAdminManagementEndpoints(
+    store: TenantIsolatedStore,
+    config: BackendConfig,
+) {
     get("/api/v1/admin/overview") {
-        if (!isAdminAuthenticated(call, config, adminSessions)) {
+        if (!isAdminAuthenticated(call, config, store)) {
             return@get call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "Admin session required"))
         }
         call.respond(HttpStatusCode.OK, store.buildAdminSnapshot(config))
     }
 
+    get("/api/v1/admin/settings") {
+        if (!isAdminAuthenticated(call, config, store)) {
+            return@get call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "Admin session required"))
+        }
+        call.respond(HttpStatusCode.OK, store.globalSettings)
+    }
+
+    put("/api/v1/admin/settings") {
+        if (!isAdminAuthenticated(call, config, store)) {
+            return@put call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "Admin session required"))
+        }
+        val req = call.receive<GlobalServerSettings>()
+        call.respond(HttpStatusCode.OK, store.updateGlobalSettings(req))
+    }
+
+    post("/api/v1/admin/accounts") {
+        if (!isAdminAuthenticated(call, config, store)) {
+            return@post call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "Admin session required"))
+        }
+        val req = call.receive<AdminCreateAccountRequest>()
+        val email = req.email.trim().lowercase()
+        if (!email.contains("@") || req.password.length < 8) {
+            return@post call.respond(HttpStatusCode.BadRequest, mapOf("error" to "Valid email and password (8+ chars) required"))
+        }
+        val tenantId = store.createAccountOnly(email, req.password, req.region.ifBlank { "EU" }, req.planTier)
+            ?: return@post call.respond(HttpStatusCode.Conflict, mapOf("error" to "Account already exists"))
+        val summary = store.getAccountSummary(tenantId)
+            ?: return@post call.respond(HttpStatusCode.InternalServerError, mapOf("error" to "Account creation failed"))
+        call.respond(HttpStatusCode.Created, summary)
+    }
+
     patch("/api/v1/admin/accounts/{tenantId}") {
-        if (!isAdminAuthenticated(call, config, adminSessions)) {
+        if (!isAdminAuthenticated(call, config, store)) {
             return@patch call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "Admin session required"))
         }
         val tenantId = call.parameters["tenantId"].orEmpty()
@@ -270,23 +324,32 @@ internal fun Route.registerAdminDashboardRoutes(
     }
 }
 
-private fun issueAdminCookie(
+private fun issuePersistentAdminSession(
     call: ApplicationCall,
-    adminSessions: ConcurrentHashMap<String, Long>,
-) {
-    val sessionId = BackendIdGenerator.randomHexToken(32)
-    adminSessions[sessionId] = System.currentTimeMillis()
-    val isHttps = call.request.header("X-Forwarded-Proto").equals("https", ignoreCase = true)
+    config: BackendConfig,
+    store: TenantIsolatedStore,
+): String {
+    val ttlDays = store.globalSettings.adminSessionDays.coerceIn(1, 90)
+    val signedToken = AdminSessionSigner.issueToken(config, ttlDays)
+    val isHttps = isHttpsRequest(call)
     call.response.cookies.append(
         Cookie(
             name = ADMIN_COOKIE_NAME,
-            value = sessionId,
+            value = signedToken,
+            maxAge = ttlDays * 86_400,
             httpOnly = true,
             secure = isHttps,
             path = "/",
-            extensions = mapOf("SameSite" to "Strict"),
+            extensions = mapOf("SameSite" to "Lax"),
         ),
     )
+    return signedToken
+}
+
+private fun isHttpsRequest(call: ApplicationCall): Boolean {
+    val proto = call.request.header("X-Forwarded-Proto").orEmpty()
+    val cfVisitor = call.request.header("CF-Visitor").orEmpty()
+    return proto.contains("https", ignoreCase = true) || cfVisitor.contains("https", ignoreCase = true)
 }
 
 private fun isAllowedAdminHost(call: ApplicationCall, config: BackendConfig): Boolean {
@@ -299,11 +362,14 @@ private fun isAllowedAdminHost(call: ApplicationCall, config: BackendConfig): Bo
 private fun isAdminAuthenticated(
     call: ApplicationCall,
     config: BackendConfig,
-    sessions: ConcurrentHashMap<String, Long>,
+    store: TenantIsolatedStore,
 ): Boolean {
     if (!isAllowedAdminHost(call, config)) return false
+    val revoked = store.revokedAdminNonces
     val cookieToken = call.request.cookies[ADMIN_COOKIE_NAME]
-    if (!cookieToken.isNullOrBlank() && sessions.containsKey(cookieToken)) return true
+    if (AdminSessionSigner.verifyAndExtractNonce(cookieToken, config, revoked) != null) return true
+    val sessionHeader = call.request.header(ADMIN_SESSION_HEADER)
+    if (AdminSessionSigner.verifyAndExtractNonce(sessionHeader, config, revoked) != null) return true
     val headerToken = call.request.header("X-Admin-Token").orEmpty()
     return headerToken.isNotBlank() && MessageDigest.isEqual(
         headerToken.toByteArray(Charsets.UTF_8),

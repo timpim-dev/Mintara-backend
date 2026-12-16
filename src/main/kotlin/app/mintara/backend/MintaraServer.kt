@@ -17,7 +17,11 @@ import io.ktor.server.routing.get
 import io.ktor.server.routing.post
 import io.ktor.server.routing.routing
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.util.concurrent.ConcurrentHashMap
 
 @Serializable
@@ -60,8 +64,49 @@ data class SubmissionReceiptResponse(
     val message: String = "Submission received and queued for maker review.",
 )
 
-class TenantIsolatedStore {
-    // Maps bearer token -> tenantId (backed by DB session store in production deployment)
+internal object StoreDiskCodec {
+    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+
+    fun load(file: File?): PersistedStoreSnapshot? {
+        if (file == null || !file.isFile) return null
+        return runCatching { json.decodeFromString<PersistedStoreSnapshot>(file.readText(Charsets.UTF_8)) }.getOrNull()
+    }
+
+    fun save(file: File?, lock: Any, snapshot: PersistedStoreSnapshot) {
+        if (file == null) return
+        synchronized(lock) {
+            runCatching {
+                file.parentFile?.mkdirs()
+                val tmp = File(file.parentFile, "${file.name}.tmp")
+                tmp.writeText(json.encodeToString(snapshot), Charsets.UTF_8)
+                Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            }
+        }
+    }
+
+    fun defaultPersistenceFile(env: Map<String, String> = System.getenv()): File? {
+        val explicit = env["MINTARA_STATE_FILE"]?.trim()?.ifBlank { null }
+        if (explicit != null) return File(explicit)
+        val dockerVolumeDir = File("/var/lib/mintara/uploads")
+        return if (dockerVolumeDir.isDirectory && dockerVolumeDir.canWrite()) {
+            File(dockerVolumeDir, "mintara-store.json")
+        } else {
+            null
+        }
+    }
+}
+
+class TenantIsolatedStore(
+    private val persistenceFile: File? = null,
+) {
+    private val persistLock = Any()
+
+    @Volatile
+    var globalSettings: GlobalServerSettings = GlobalServerSettings()
+        private set
+    val revokedAdminNonces: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+    // Maps bearer token -> tenantId (persisted across restarts when persistenceFile is configured)
     private val validTokens = ConcurrentHashMap<String, String>()
     private val accountsByTenant = ConcurrentHashMap<String, StoredAccount>()
     private val tenantIdByEmail = ConcurrentHashMap<String, String>()
@@ -70,6 +115,39 @@ class TenantIsolatedStore {
     private val publicLinksByHash = ConcurrentHashMap<String, StoredPublicLink>()
     private val publicLinksById = ConcurrentHashMap<String, StoredPublicLink>()
     private val submissionsByTenant = ConcurrentHashMap<String, MutableList<CustomerSubmissionRequest>>()
+
+    init {
+        StoreDiskCodec.load(persistenceFile)?.let { snap ->
+            globalSettings = snap.globalSettings.sanitized()
+            revokedAdminNonces.addAll(snap.revokedAdminSessionNonces)
+            snap.accounts.forEach { rec ->
+                val stored = rec.toStoredAccount()
+                accountsByTenant[stored.tenantId] = stored
+                tenantIdByEmail[stored.email] = stored.tenantId
+            }
+            validTokens.putAll(snap.validTokens.filterValues { accountsByTenant.containsKey(it) })
+        }
+    }
+
+    fun updateGlobalSettings(updated: GlobalServerSettings): GlobalServerSettings {
+        val clean = updated.sanitized()
+        globalSettings = clean
+        persistState()
+        return clean
+    }
+
+    internal fun persistState() {
+        StoreDiskCodec.save(
+            file = persistenceFile,
+            lock = persistLock,
+            snapshot = PersistedStoreSnapshot(
+                globalSettings = globalSettings,
+                accounts = accountsByTenant.values.map(PersistedAccountRecord::fromStored),
+                validTokens = validTokens.toMap(),
+                revokedAdminSessionNonces = revokedAdminNonces.toSet(),
+            ),
+        )
+    }
 
     fun registerToken(token: String, tenantId: String) {
         validTokens[token] = tenantId
@@ -84,9 +162,15 @@ class TenantIsolatedStore {
                 lastActiveUtc = now,
             )
         }
+        persistState()
     }
 
-    fun createAccountOnly(email: String, password: String, region: String): String? {
+    fun createAccountOnly(
+        email: String,
+        password: String,
+        region: String,
+        planTier: PlanTier = globalSettings.defaultNewAccountPlan,
+    ): String? {
         val tenantId = BackendIdGenerator.newUuid()
         if (tenantIdByEmail.putIfAbsent(email, tenantId) != null) return null
         val now = System.currentTimeMillis()
@@ -94,11 +178,12 @@ class TenantIsolatedStore {
             tenantId = tenantId,
             email = email,
             passwordHash = PasswordHasher.hash(password),
-            planTier = PlanTier.FREE,
+            planTier = planTier,
             region = region,
             createdAtUtc = now,
             lastActiveUtc = now,
         )
+        persistState()
         return tenantId
     }
 
@@ -115,12 +200,13 @@ class TenantIsolatedStore {
         account.lastActiveUtc = System.currentTimeMillis()
         val token = BackendIdGenerator.randomHexToken(32)
         validTokens[token] = tenantId
+        persistState()
         return AuthSessionResponse(
             accessToken = token,
             tenantId = tenantId,
             email = account.email,
             planTier = account.planTier,
-            limits = account.effectiveLimits(),
+            limits = account.effectiveLimits(globalSettings),
             storageUsedBytes = account.storageUsedBytes,
         )
     }
@@ -136,13 +222,11 @@ class TenantIsolatedStore {
     }
 
     fun limitsForTenant(tenantId: String): AccountQuotaLimits =
-        accountsByTenant[tenantId]?.effectiveLimits() ?: AccountQuotaLimits.defaultsFor(PlanTier.FREE)
-
-    fun activeLinkCountForTenant(tenantId: String): Int =
-        publicLinksById.values.count { it.tenantId == tenantId && !it.revoked }
+        accountsByTenant[tenantId]?.effectiveLimits(globalSettings) ?: globalSettings.defaultsFor(PlanTier.FREE)
 
     fun getAccountSummary(tenantId: String): AccountSummaryView? {
         val acc = accountsByTenant[tenantId] ?: return null
+        val activeLinks = publicLinksById.values.count { it.tenantId == acc.tenantId && !it.revoked }
         return AccountSummaryView(
             tenantId = acc.tenantId,
             email = acc.email,
@@ -150,13 +234,13 @@ class TenantIsolatedStore {
             region = acc.region,
             suspended = acc.suspended,
             storageUsedBytes = acc.storageUsedBytes,
-            activeLinksCount = activeLinkCountForTenant(acc.tenantId),
+            activeLinksCount = activeLinks,
             totalCommissionsCount = submissionsByTenant[acc.tenantId]?.size ?: 0,
             totalMessagesCount = acc.totalMessagesCount,
             createdAtUtc = acc.createdAtUtc,
             lastActiveUtc = acc.lastActiveUtc,
             customOverrides = acc.customOverrides,
-            effectiveLimits = acc.effectiveLimits(),
+            effectiveLimits = acc.effectiveLimits(globalSettings),
         )
     }
 
@@ -177,6 +261,7 @@ class TenantIsolatedStore {
                 commissionImagesEnabled = req.customCommissionImages ?: acc.customOverrides.commissionImagesEnabled,
             )
         }
+        persistState()
         return getAccountSummary(tenantId)
     }
 
@@ -190,6 +275,7 @@ class TenantIsolatedStore {
             it.totalMessagesCount++
             it.storageUsedBytes += body.toByteArray(Charsets.UTF_8).size.toLong()
             it.lastActiveUtc = System.currentTimeMillis()
+            persistState()
         }
         return CommissionMessageResponse(
             messageId = BackendIdGenerator.newUuid(),
@@ -202,13 +288,14 @@ class TenantIsolatedStore {
 
     fun canConsumeStorage(tenantId: String, bytesToAdd: Long): Boolean {
         val acc = accountsByTenant[tenantId] ?: return true
-        return acc.storageUsedBytes + bytesToAdd <= acc.effectiveLimits().maxStorageBytes
+        return acc.storageUsedBytes + bytesToAdd <= acc.effectiveLimits(globalSettings).maxStorageBytes
     }
 
     fun recordStorageBytes(tenantId: String, bytesAdded: Long) {
         accountsByTenant[tenantId]?.let {
             it.storageUsedBytes += bytesAdded
             it.lastActiveUtc = System.currentTimeMillis()
+            persistState()
         }
     }
 
@@ -235,11 +322,14 @@ class TenantIsolatedStore {
             totalCommissions = summaries.sumOf { it.totalCommissionsCount },
             regionUsageMap = regions,
             accounts = summaries,
+            globalSettings = globalSettings,
         )
     }
 
     fun revokeToken(token: String) {
-        validTokens.remove(token)
+        if (validTokens.remove(token) != null) {
+            persistState()
+        }
     }
 
     fun resolveTenant(authHeader: String?): String? {
@@ -270,7 +360,8 @@ class TenantIsolatedStore {
 
     fun createPublicLink(tenantId: String, req: CreatePublicLinkRequest): CreatePublicLinkResponse {
         val limits = limitsForTenant(tenantId)
-        require(activeLinkCountForTenant(tenantId) < limits.maxRequestLinks) {
+        val activeLinks = publicLinksById.values.count { it.tenantId == tenantId && !it.revoked }
+        require(activeLinks < limits.maxRequestLinks) {
             "Active request link limit reached (${limits.maxRequestLinks} max on ${limits.tierName} plan)"
         }
         val rawToken = BackendIdGenerator.randomHexToken(32) // 256 bits entropy
@@ -365,13 +456,24 @@ fun Application.configureMintaraBackend(
             )
         }
         get("/api/v1/capabilities") {
+            val gs = store.globalSettings
+            val dynamicLimits = config.limits.copy(
+                planBanner = gs.announcementBanner.ifBlank { config.limits.planBanner },
+                maxSyncStorageBytes = gs.freeMaxStorageMb * AccountQuotaLimits.BYTES_PER_MB,
+                maxRequestLinks = gs.freeMaxRequestLinks,
+                maxCommissionsPerLink = gs.freeMaxCommissionsPerLink,
+                maxMessageChars = gs.freeMaxMessageChars,
+                maxDevicesPerTenant = gs.freeMaxDevices,
+                aiTradeEstimationEnabled = gs.freeAiTradeEstimation,
+                commissionImagesEnabled = gs.freeCommissionImages,
+            )
             call.respond(
                 CapabilitiesResponse(
                     supportsPayments = config.stripeConfigured || config.revolutConfigured,
                     supportsMessaging = config.messagingConfiguredChannels.isNotEmpty(),
                     databaseProvider = activeDbName,
                     officialIdentity = config.officialIdentity,
-                    limits = config.limits,
+                    limits = dynamicLimits,
                 ),
             )
         }
@@ -516,7 +618,8 @@ fun main(args: Array<String>) {
         return
     }
     val config = BackendConfig.fromEnvironment()
+    val persistentStore = TenantIsolatedStore(StoreDiskCodec.defaultPersistenceFile())
     embeddedServer(Netty, port = config.port) {
-        configureMintaraBackend(config)
+        configureMintaraBackend(config = config, store = persistentStore)
     }.start(wait = true)
 }
