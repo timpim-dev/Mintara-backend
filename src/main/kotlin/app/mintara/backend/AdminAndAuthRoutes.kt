@@ -35,7 +35,7 @@ internal fun Route.registerAuthRoutes(
         when (val result = twoFactor.verifyChallenge(TwoFactorScope.ACCOUNT_AUTH, req.challengeId, req.code)) {
             is OtpVerifyResult.Rejected -> call.respond(HttpStatusCode.Unauthorized, mapOf("error" to result.reason))
             is OtpVerifyResult.Verified -> {
-                val session = store.issueSessionForTenant(result.subjectId)
+                val session = store.issueSessionForTenant(result.subjectId, markEmailVerified = true)
                     ?: return@post call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "Account unavailable"))
                 call.respond(HttpStatusCode.OK, session)
             }
@@ -47,6 +47,14 @@ internal fun Route.registerAuthRoutes(
         val summary = store.getAccountSummary(tenantId)
             ?: return@get call.respond(HttpStatusCode.NotFound, mapOf("error" to "Account not found"))
         call.respond(HttpStatusCode.OK, summary)
+    }
+    patch("/api/v1/auth/security") {
+        val tenantId = store.resolveTenant(call.request.header("Authorization"))
+            ?: return@patch call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "Authentication required"))
+        val req = call.receive<UpdateAccountSecurityRequest>()
+        val updated = store.updateAccountSecurity(tenantId, req.alwaysRequireLogin2fa)
+            ?: return@patch call.respond(HttpStatusCode.NotFound, mapOf("error" to "Account not found"))
+        call.respond(HttpStatusCode.OK, updated)
     }
 }
 
@@ -75,11 +83,16 @@ private suspend fun handleRegister(
         !twoFactor.isDeliveryConfigured ->
             call.respond(HttpStatusCode.ServiceUnavailable, mapOf("error" to "Email 2FA is required, but server SMTP is not configured."))
         else -> {
-            val tenantId = store.createAccountOnly(email, req.password, req.region.ifBlank { "EU" })
+            val tenantId = store.createAccountOnly(
+                email = email,
+                password = req.password,
+                region = req.region.ifBlank { "EU" },
+                emailVerified = false,
+            )
             if (tenantId == null) {
                 call.respond(HttpStatusCode.Conflict, mapOf("error" to "Account already exists"))
             } else {
-                respondWith2faChallenge(call, twoFactor, tenantId, email, "account sign-up")
+                respondWith2faChallenge(call, twoFactor, tenantId, email, "account email verification")
             }
         }
     }
@@ -91,25 +104,21 @@ private suspend fun handleLogin(
     config: BackendConfig,
     twoFactor: EmailTwoFactorManager,
 ) {
-    val settings = store.globalSettings
     val req = call.receive<AuthLoginRequest>()
     val email = req.email.trim().lowercase()
-    if (!settings.isUserEmail2faEnabled(config)) {
-        val session = store.authenticateAccount(email, req.password)
-        if (session == null) {
+    val tenantId = store.verifyPasswordForTenant(email, req.password)
+    when {
+        tenantId == null ->
             call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "Invalid email, password, or suspended account"))
-        } else {
+        !store.requiresLoginEmail2fa(tenantId, config) -> {
+            val session = store.issueSessionForTenant(tenantId)
+                ?: return call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "Account unavailable"))
             call.respond(HttpStatusCode.OK, session)
         }
-        return
+        !twoFactor.isDeliveryConfigured ->
+            call.respond(HttpStatusCode.ServiceUnavailable, mapOf("error" to "Email 2FA is required, but server SMTP is not configured."))
+        else -> respondWith2faChallenge(call, twoFactor, tenantId, email, "sign-in")
     }
-    if (!twoFactor.isDeliveryConfigured) {
-        call.respond(HttpStatusCode.ServiceUnavailable, mapOf("error" to "Email 2FA is required, but server SMTP is not configured."))
-        return
-    }
-    val tenantId = store.verifyPasswordForTenant(email, req.password)
-        ?: return call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "Invalid email, password, or suspended account"))
-    respondWith2faChallenge(call, twoFactor, tenantId, email, "sign-in")
 }
 
 private suspend fun respondWith2faChallenge(

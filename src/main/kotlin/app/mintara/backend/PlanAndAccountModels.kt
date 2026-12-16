@@ -93,6 +93,8 @@ data class AccountSummaryView(
     val lastActiveUtc: Long,
     val customOverrides: CustomAccountOverrides,
     val effectiveLimits: AccountQuotaLimits,
+    val emailVerified: Boolean = true,
+    val alwaysRequireLogin2fa: Boolean = false,
 )
 
 @Serializable
@@ -116,6 +118,13 @@ data class AuthSessionResponse(
     val planTier: PlanTier,
     val limits: AccountQuotaLimits,
     val storageUsedBytes: Long,
+    val emailVerified: Boolean = true,
+    val alwaysRequireLogin2fa: Boolean = false,
+)
+
+@Serializable
+data class UpdateAccountSecurityRequest(
+    val alwaysRequireLogin2fa: Boolean,
 )
 
 @Serializable
@@ -206,6 +215,8 @@ internal data class StoredAccount(
     val createdAtUtc: Long,
     var lastActiveUtc: Long,
     var customOverrides: CustomAccountOverrides = CustomAccountOverrides(),
+    var emailVerified: Boolean = true,
+    var alwaysRequireLogin2fa: Boolean = false,
 ) {
     fun effectiveLimits(settings: GlobalServerSettings = GlobalServerSettings()): AccountQuotaLimits =
         customOverrides.applyTo(settings.defaultsFor(planTier))

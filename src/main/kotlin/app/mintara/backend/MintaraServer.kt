@@ -108,7 +108,7 @@ class TenantIsolatedStore(
 
     // Maps bearer token -> tenantId (persisted across restarts when persistenceFile is configured)
     private val validTokens = ConcurrentHashMap<String, String>()
-    private val accountsByTenant = ConcurrentHashMap<String, StoredAccount>()
+    internal val accountsByTenant = ConcurrentHashMap<String, StoredAccount>()
     private val tenantIdByEmail = ConcurrentHashMap<String, String>()
     private val seenSyncOps = ConcurrentHashMap<String, Boolean>()
     private val tenantSyncData = ConcurrentHashMap<String, MutableMap<String, Map<String, String>>>()
@@ -170,6 +170,7 @@ class TenantIsolatedStore(
         password: String,
         region: String,
         planTier: PlanTier = globalSettings.defaultNewAccountPlan,
+        emailVerified: Boolean = true,
     ): String? {
         val tenantId = BackendIdGenerator.newUuid()
         if (tenantIdByEmail.putIfAbsent(email, tenantId) != null) return null
@@ -182,6 +183,7 @@ class TenantIsolatedStore(
             region = region,
             createdAtUtc = now,
             lastActiveUtc = now,
+            emailVerified = emailVerified,
         )
         persistState()
         return tenantId
@@ -194,9 +196,10 @@ class TenantIsolatedStore(
         return tenantId
     }
 
-    fun issueSessionForTenant(tenantId: String): AuthSessionResponse? {
+    fun issueSessionForTenant(tenantId: String, markEmailVerified: Boolean = false): AuthSessionResponse? {
         val account = accountsByTenant[tenantId] ?: return null
         if (account.suspended) return null
+        if (markEmailVerified) account.emailVerified = true
         account.lastActiveUtc = System.currentTimeMillis()
         val token = BackendIdGenerator.randomHexToken(32)
         validTokens[token] = tenantId
@@ -208,6 +211,8 @@ class TenantIsolatedStore(
             planTier = account.planTier,
             limits = account.effectiveLimits(globalSettings),
             storageUsedBytes = account.storageUsedBytes,
+            emailVerified = account.emailVerified,
+            alwaysRequireLogin2fa = account.alwaysRequireLogin2fa,
         )
     }
 
@@ -241,6 +246,8 @@ class TenantIsolatedStore(
             lastActiveUtc = acc.lastActiveUtc,
             customOverrides = acc.customOverrides,
             effectiveLimits = acc.effectiveLimits(globalSettings),
+            emailVerified = acc.emailVerified,
+            alwaysRequireLogin2fa = acc.alwaysRequireLogin2fa,
         )
     }
 

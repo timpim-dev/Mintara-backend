@@ -98,6 +98,8 @@ internal data class PersistedAccountRecord(
     val createdAtUtc: Long,
     val lastActiveUtc: Long,
     val customOverrides: CustomAccountOverrides = CustomAccountOverrides(),
+    val emailVerified: Boolean = true,
+    val alwaysRequireLogin2fa: Boolean = false,
 ) {
     fun toStoredAccount(): StoredAccount = StoredAccount(
         tenantId = tenantId,
@@ -111,6 +113,8 @@ internal data class PersistedAccountRecord(
         createdAtUtc = createdAtUtc,
         lastActiveUtc = lastActiveUtc,
         customOverrides = customOverrides,
+        emailVerified = emailVerified,
+        alwaysRequireLogin2fa = alwaysRequireLogin2fa,
     )
 
     companion object {
@@ -126,6 +130,8 @@ internal data class PersistedAccountRecord(
             createdAtUtc = acc.createdAtUtc,
             lastActiveUtc = acc.lastActiveUtc,
             customOverrides = acc.customOverrides,
+            emailVerified = acc.emailVerified,
+            alwaysRequireLogin2fa = acc.alwaysRequireLogin2fa,
         )
     }
 }
@@ -185,4 +191,21 @@ internal fun TenantIsolatedStore.revokeAdminSessionNonce(nonce: String) {
     if (nonce.isNotBlank() && revokedAdminNonces.add(nonce)) {
         persistState()
     }
+}
+
+internal fun TenantIsolatedStore.requiresLoginEmail2fa(tenantId: String, config: BackendConfig): Boolean {
+    val acc = accountsByTenant[tenantId] ?: return false
+    val needsInitialVerification = !acc.emailVerified && globalSettings.isUserEmail2faEnabled(config)
+    return needsInitialVerification || acc.alwaysRequireLogin2fa
+}
+
+internal fun TenantIsolatedStore.updateAccountSecurity(
+    tenantId: String,
+    alwaysRequireLogin2fa: Boolean,
+): AccountSummaryView? {
+    val acc = accountsByTenant[tenantId] ?: return null
+    acc.alwaysRequireLogin2fa = alwaysRequireLogin2fa
+    acc.lastActiveUtc = System.currentTimeMillis()
+    persistState()
+    return getAccountSummary(tenantId)
 }
