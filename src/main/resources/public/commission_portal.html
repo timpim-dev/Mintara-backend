@@ -164,7 +164,7 @@ async function submitRequest(){
         desiredMaterial:selectedMat,
         desiredColor:'Standard',
         quantity:1,
-        notes: notes + (budgetVal>0 ? (' [Client budget: '+budgetVal+' '+currencyCode+']') : ''),
+        notes,
         budgetMinor: budgetVal>0 ? Math.round(budgetVal*100) : 0,
         currencyCode,
         privacyAccepted:true

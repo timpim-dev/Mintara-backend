@@ -608,6 +608,7 @@ private suspend fun handlePublicSubmission(
     val (stored, _) = store.createTrackedSubmission(link, req)
     dispatchCommissionTrackingEmail(
         mailer = mailer,
+        store = store,
         call = call,
         config = config,
         submission = stored,

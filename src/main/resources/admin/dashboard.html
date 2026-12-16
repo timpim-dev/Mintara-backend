@@ -267,11 +267,27 @@ let pendingAdminChallenge = null;
 const mb = b => (b / (1024*1024)).toFixed(1) + ' MB';
 
 const REGION_META = {
-  NA:    {label:'North America', x:195, y:118, path:'M 72 68 Q 140 44 252 64 L 274 128 Q 225 166 156 168 L 105 138 Z'},
-  LATAM: {label:'Latin America', x:265, y:235, path:'M 218 178 Q 278 176 308 220 L 282 302 Q 246 296 232 246 Z'},
-  EU:    {label:'Europe',        x:432, y:102, path:'M 378 60 Q 452 46 504 78 L 492 134 Q 430 140 382 118 Z'},
-  MEA:   {label:'Middle East & Africa', x:452, y:205, path:'M 388 146 Q 468 142 516 184 L 486 282 Q 422 276 398 206 Z'},
-  APAC:  {label:'Asia-Pacific',  x:635, y:146, path:'M 522 72 Q 646 54 734 106 L 722 222 Q 624 234 538 164 Z'}
+  NA:    {label:'North America', x:235, y:168, paths:[
+    'M 64 114 L 122 86 L 196 78 L 284 74 L 318 96 L 302 122 L 334 138 L 306 168 L 282 186 L 266 218 L 244 226 L 236 254 L 222 258 L 204 240 L 182 224 L 168 198 L 154 166 L 116 140 L 76 136 Z',
+    'M 310 40 L 366 30 L 392 52 L 358 84 L 322 78 Z'
+  ]},
+  LATAM: {label:'Latin America', x:302, y:332, paths:[
+    'M 238 256 L 268 258 L 302 276 L 338 302 L 352 330 L 334 366 L 304 404 L 286 436 L 268 430 L 264 388 L 252 344 L 238 302 Z'
+  ]},
+  EU:    {label:'Europe', x:524, y:134, paths:[
+    'M 454 166 L 462 142 L 484 128 L 496 102 L 518 76 L 548 72 L 566 96 L 558 118 L 578 128 L 576 154 L 552 164 L 528 160 L 516 176 L 498 166 L 474 176 Z',
+    'M 456 124 L 468 112 L 476 126 L 464 136 Z'
+  ]},
+  MEA:   {label:'Middle East & Africa', x:532, y:268, paths:[
+    'M 454 196 L 502 186 L 552 198 L 574 224 L 598 242 L 584 282 L 564 328 L 544 374 L 516 378 L 498 334 L 488 286 L 452 260 L 444 224 Z',
+    'M 564 176 L 604 174 L 626 204 L 596 226 L 568 206 Z'
+  ]},
+  APAC:  {label:'Asia-Pacific', x:752, y:194, paths:[
+    'M 578 82 L 664 66 L 774 68 L 866 86 L 892 108 L 844 134 L 826 168 L 798 198 L 764 218 L 732 238 L 714 218 L 690 242 L 668 220 L 642 204 L 614 174 L 580 152 Z',
+    'M 838 144 L 854 136 L 856 164 L 836 172 Z',
+    'M 754 274 L 814 264 L 854 286 L 844 328 L 798 340 L 752 320 Z',
+    'M 868 332 L 884 322 L 886 346 L 866 352 Z'
+  ]}
 };
 
 function wavyBarSvg(pct, width=150){
@@ -302,30 +318,32 @@ function renderWorldMap(buckets){
   document.getElementById('mapSummaryPill').textContent = activeRegions + ' Active Region' + (activeRegions===1?'':'s');
 
   let gridLines = '';
-  for(let x=100;x<800;x+=100) gridLines += '<line x1="'+x+'" y1="16" x2="'+x+'" y2="316" stroke="#1f241a" stroke-width="1"/>';
-  for(let y=66;y<320;y+=66) gridLines += '<line x1="20" y1="'+y+'" x2="780" y2="'+y+'" stroke="#1f241a" stroke-width="1"/>';
+  for(let x=100;x<1000;x+=100) gridLines += '<line x1="'+x+'" y1="14" x2="'+x+'" y2="446" stroke="#1e2418" stroke-width="1" stroke-dasharray="4 6"/>';
+  for(let y=75;y<440;y+=75) gridLines += '<line x1="16" y1="'+y+'" x2="984" y2="'+y+'" stroke="#1e2418" stroke-width="1" stroke-dasharray="4 6"/>';
 
   let shapes = '', pins = '';
   Object.entries(REGION_META).forEach(([code, m]) => {
     const stat = byReg[code];
     const active = !!stat && stat.accountCount > 0;
-    const fill = active ? '#284514' : '#21261c';
-    const stroke = active ? '#73a942' : '#2f3628';
-    shapes += '<path d="'+m.path+'" fill="'+fill+'" stroke="'+stroke+'" stroke-width="2" stroke-linejoin="round"/>';
+    const fill = active ? '#284514' : '#21271c';
+    const stroke = active ? '#73a942' : '#303828';
+    m.paths.forEach(p => {
+      shapes += '<path d="'+p+'" fill="'+fill+'" stroke="'+stroke+'" stroke-width="2" stroke-linejoin="round"/>';
+    });
     if(active){
-      pins += '<circle class="pulse-ring" cx="'+m.x+'" cy="'+m.y+'" r="24" fill="#a8d56b"/>' +
-        '<circle cx="'+m.x+'" cy="'+m.y+'" r="14" fill="#a8d56b"/>' +
-        '<text x="'+m.x+'" y="'+(m.y+4.5)+'" text-anchor="middle" font-size="12" font-weight="900" fill="#142105">'+stat.accountCount+'</text>' +
-        '<rect x="'+(m.x-34)+'" y="'+(m.y+20)+'" width="68" height="22" rx="11" fill="#1b1e16" stroke="#a8d56b" stroke-width="1.2"/>' +
-        '<text x="'+m.x+'" y="'+(m.y+35)+'" text-anchor="middle" font-size="11" font-weight="800" fill="#d9f7a3">'+code+' • '+stat.activeLinks+'L</text>';
+      pins += '<circle class="pulse-ring" cx="'+m.x+'" cy="'+m.y+'" r="26" fill="#a8d56b"/>' +
+        '<circle cx="'+m.x+'" cy="'+m.y+'" r="15" fill="#a8d56b"/>' +
+        '<text x="'+m.x+'" y="'+(m.y+4.5)+'" text-anchor="middle" font-size="13" font-weight="900" fill="#142105">'+stat.accountCount+'</text>' +
+        '<rect x="'+(m.x-38)+'" y="'+(m.y+21)+'" width="76" height="23" rx="11.5" fill="#1b1e16" stroke="#a8d56b" stroke-width="1.3"/>' +
+        '<text x="'+m.x+'" y="'+(m.y+36)+'" text-anchor="middle" font-size="11.5" font-weight="800" fill="#d9f7a3">'+code+' • '+stat.activeLinks+'L</text>';
     } else {
-      pins += '<circle cx="'+m.x+'" cy="'+m.y+'" r="5" fill="#3a4331"/>' +
-        '<text x="'+m.x+'" y="'+(m.y+18)+'" text-anchor="middle" font-size="11" font-weight="700" fill="#6f7864">'+code+'</text>';
+      pins += '<circle cx="'+m.x+'" cy="'+m.y+'" r="5" fill="#3c4633"/>' +
+        '<text x="'+m.x+'" y="'+(m.y+19)+'" text-anchor="middle" font-size="11.5" font-weight="700" fill="#717c66">'+code+'</text>';
     }
   });
 
   document.getElementById('worldMapSvgBox').innerHTML =
-    '<svg viewBox="0 0 800 330" style="width:100%;max-height:310px;display:block">' +
+    '<svg viewBox="0 0 1000 460" style="width:100%;max-height:360px;display:block">' +
     gridLines + shapes + pins + '</svg>';
 
   const displayCodes = ['EU','NA','APAC','LATAM'];

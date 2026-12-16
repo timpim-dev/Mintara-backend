@@ -6,7 +6,9 @@ import jakarta.mail.PasswordAuthentication
 import jakarta.mail.Session
 import jakarta.mail.Transport
 import jakarta.mail.internet.InternetAddress
+import jakarta.mail.internet.MimeBodyPart
 import jakarta.mail.internet.MimeMessage
+import jakarta.mail.internet.MimeMultipart
 import kotlinx.serialization.Serializable
 import java.security.MessageDigest
 import java.security.SecureRandom
@@ -60,7 +62,7 @@ fun interface EmailOtpSender {
 }
 
 fun interface TransactionalEmailSender {
-    fun sendEmail(toEmail: String, subject: String, textBody: String)
+    fun sendEmail(toEmail: String, subject: String, textBody: String, htmlBody: String?)
 }
 
 class SmtpEmailOtpSender(
@@ -69,14 +71,15 @@ class SmtpEmailOtpSender(
     override fun sendOtpEmail(toEmail: String, code: String, purpose: String) {
         sendEmail(
             toEmail = toEmail,
-            subject = "Mintara Verification Code: $code",
+            subject = "Mintara Security Code • $code",
             textBody = "Your Mintara $purpose verification code is:\n\n" +
                 "    $code\n\n" +
                 "This code expires in 10 minutes. Never share it with anyone.",
+            htmlBody = MintaraBrandedEmailTemplates.renderOtpHtml(code, purpose),
         )
     }
 
-    override fun sendEmail(toEmail: String, subject: String, textBody: String) {
+    override fun sendEmail(toEmail: String, subject: String, textBody: String, htmlBody: String?) {
         val props = Properties().apply {
             put("mail.smtp.auth", "true")
             put("mail.smtp.host", config.host)
@@ -101,7 +104,15 @@ class SmtpEmailOtpSender(
             setFrom(InternetAddress(config.fromAddress))
             setRecipients(Message.RecipientType.TO, InternetAddress.parse(toEmail, false))
             this.subject = subject
-            setText(textBody, "UTF-8")
+            if (htmlBody.isNullOrBlank()) {
+                setText(textBody, "UTF-8")
+            } else {
+                val multipart = MimeMultipart("alternative").apply {
+                    addBodyPart(MimeBodyPart().apply { setText(textBody, "UTF-8") })
+                    addBodyPart(MimeBodyPart().apply { setContent(htmlBody, "text/html; charset=UTF-8") })
+                }
+                setContent(multipart)
+            }
         }
         Transport.send(msg)
     }

@@ -37,6 +37,32 @@ data class PublicClientChatPostRequest(
     val body: String,
 )
 
+@Serializable
+data class OrderEmbedWirePayload(
+    val title: String,
+    val clientName: String,
+    val clientEmail: String,
+    val category: String = "Custom",
+    val budgetFormatted: String = "Open Quote",
+    val comments: String = "",
+    val linkTitle: String = "Commission Request",
+    val refId: String = "",
+)
+
+internal fun encodeOrderEmbedMessage(sub: StoredWebSubmission): String {
+    val payload = OrderEmbedWirePayload(
+        title = sub.requestedItem,
+        clientName = sub.customerName,
+        clientEmail = sub.customerContact,
+        category = sub.desiredMaterial.ifBlank { "Custom" },
+        budgetFormatted = MintaraBrandedEmailTemplates.formatMinorMoney(sub.budgetMinor, sub.currencyCode),
+        comments = sub.notes,
+        linkTitle = sub.linkTitle,
+        refId = sub.submissionId.take(8).uppercase(),
+    )
+    return "[Order Embed]" + Json.encodeToString(payload)
+}
+
 internal object PublicCommissionTrackHtml {
     private val template: String by lazy {
         val stream = requireNotNull(
@@ -110,6 +136,9 @@ internal fun TenantIsolatedStore.createTrackedSubmission(
         currencyCode = sub.currencyCode.uppercase(),
         createdAtUtc = now,
         linkTitle = link.view.title,
+        desiredMaterial = sub.desiredMaterial.trim().ifBlank { "Custom" },
+        desiredColor = sub.desiredColor.trim().ifBlank { "Standard" },
+        quantity = sub.quantity.coerceAtLeast(1),
         trackingTokenHash = trackHash,
         trackingPath = trackPath,
         status = "REQUESTED",
@@ -117,17 +146,15 @@ internal fun TenantIsolatedStore.createTrackedSubmission(
     )
     webSubmissionsByTenant.computeIfAbsent(link.tenantId) { mutableListOf() }.add(stored)
     webSubmissionsByTrackHash[trackHash] = stored
-    if (cleanNotes.isNotEmpty()) {
-        webChatBySubmission.computeIfAbsent(subId) { mutableListOf() }.add(
-            StoredWebChatMessage(
-                messageId = "init-$subId",
-                submissionId = subId,
-                senderRole = "CLIENT",
-                body = cleanNotes,
-                sentAtUtc = now,
-            ),
-        )
-    }
+    webChatBySubmission.computeIfAbsent(subId) { mutableListOf() }.add(
+        StoredWebChatMessage(
+            messageId = "init-$subId",
+            submissionId = subId,
+            senderRole = "CLIENT",
+            body = encodeOrderEmbedMessage(stored),
+            sentAtUtc = now,
+        ),
+    )
     persistState()
     return stored to rawTrackToken
 }
@@ -182,6 +209,7 @@ internal fun TenantIsolatedStore.buildTrackState(rawTrackToken: String): PublicC
 
 internal fun dispatchCommissionTrackingEmail(
     mailer: TransactionalEmailSender?,
+    store: TenantIsolatedStore,
     call: ApplicationCall,
     config: BackendConfig,
     submission: StoredWebSubmission,
@@ -192,29 +220,46 @@ internal fun dispatchCommissionTrackingEmail(
     val rawHost = (call.request.header("X-Forwarded-Host") ?: call.request.header("Host")).orEmpty().trim()
     val protoHeader = call.request.header("X-Forwarded-Proto").orEmpty()
     val cfVisitor = call.request.header("CF-Visitor").orEmpty()
-    val scheme = if (protoHeader.contains("http", true) && !protoHeader.contains("https", true) && !cfVisitor.contains("https", true)) {
-        if (rawHost.startsWith("localhost") || rawHost.startsWith("127.0.0.1")) "http" else "https"
-    } else {
-        "https"
-    }
+    val isPlainLocalHttp = protoHeader.contains("http", true) &&
+        !protoHeader.contains("https", true) &&
+        !cfVisitor.contains("https", true) &&
+        (rawHost.startsWith("localhost") || rawHost.startsWith("127.0.0.1"))
+    val scheme = if (isPlainLocalHttp) "http" else "https"
     val host = rawHost.ifBlank { config.adminDomain }
     val fullUrl = "$scheme://$host$trackingPath"
-    val subject = "Your Mintara Commission Link: ${submission.requestedItem}"
-    val body = buildString {
+    val subject = "Mintara Order & Live Chat • ${submission.requestedItem}"
+    val budgetLabel = MintaraBrandedEmailTemplates.formatMinorMoney(submission.budgetMinor, submission.currencyCode)
+    val textBody = buildString {
         appendLine("Hi ${submission.customerName},")
         appendLine()
-        appendLine("Your commission request \"${submission.requestedItem}\" has been sent to the creator!")
+        appendLine("Your commission request \"${submission.requestedItem}\" ($budgetLabel • ${submission.desiredMaterial}) is live!")
+        if (submission.notes.isNotBlank()) {
+            appendLine("Comments: ${submission.notes}")
+        }
         appendLine()
-        appendLine("Track live status updates and chat directly with the creator using your private link:")
+        appendLine("Open live tracking & chat:")
         appendLine(fullUrl)
         appendLine()
-        appendLine("Keep this email safe so you can return to your order conversation anytime.")
-        appendLine("Reference ID: ${submission.submissionId}")
+        appendLine("Reference ID: #${submission.submissionId.take(8).uppercase()}")
+    }
+    val htmlBody = MintaraBrandedEmailTemplates.renderCommissionerTrackingHtml(submission, fullUrl)
+    val creatorEmail = store.accountsByTenant[submission.tenantId]?.email
+        ?.takeIf { it.contains("@") && !it.endsWith("@mintara.local") }
+
+    val sendTask = Runnable {
+        runCatching { mailer.sendEmail(submission.customerContact, subject, textBody, htmlBody) }
+        if (creatorEmail != null && !creatorEmail.equals(submission.customerContact, ignoreCase = true)) {
+            val creatorSubject = "New Commission Request • ${submission.requestedItem} ($budgetLabel)"
+            val creatorText = "New request from ${submission.customerName} (${submission.customerContact}): " +
+                "${submission.requestedItem} ($budgetLabel). Comments: ${submission.notes}"
+            val creatorHtml = MintaraBrandedEmailTemplates.renderCreatorAlertHtml(submission)
+            runCatching { mailer.sendEmail(creatorEmail, creatorSubject, creatorText, creatorHtml) }
+        }
     }
     if (async) {
-        CompletableFuture.runAsync { runCatching { mailer.sendEmail(submission.customerContact, subject, body) } }
+        CompletableFuture.runAsync(sendTask)
     } else {
-        runCatching { mailer.sendEmail(submission.customerContact, subject, body) }
+        sendTask.run()
     }
 }
 

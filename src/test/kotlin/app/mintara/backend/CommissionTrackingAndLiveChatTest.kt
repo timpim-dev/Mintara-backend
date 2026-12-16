@@ -30,7 +30,7 @@ class CommissionTrackingAndLiveChatTest {
             configureMintaraBackend(
                 config = BackendConfig(jwtSecret = secret, webhookSigningSecret = null),
                 store = store,
-                transactionalMailer = { to, subj, body -> sentEmails += Triple(to, subj, body) },
+                transactionalMailer = { to, subj, _, html -> sentEmails += Triple(to, subj, html.orEmpty()) },
             )
         }
 

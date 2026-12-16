@@ -35,6 +35,12 @@
   .bub{max-width:82%;padding:11px 15px;border-radius:22px;font-size:15px;line-height:1.4;word-wrap:break-word}
   .bub.me{align-self:flex-end;background:var(--lime-bg);color:var(--lime-fg);border-bottom-right-radius:5px}
   .bub.them{align-self:flex-start;background:var(--surf2);color:var(--txt);border-bottom-left-radius:5px}
+  .embed{background:var(--surf2);border:1.5px solid #353d2b;border-radius:24px;padding:16px;width:100%}
+  .embed-top{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+  .embed-tag{font-size:11px;font-weight:900;letter-spacing:.7px;padding:4px 10px;border-radius:999px;background:var(--plum-bg);color:var(--plum-fg)}
+  .embed-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0}
+  .embed-tile{border-radius:16px;padding:10px 12px}
+  .embed-notes{background:#181b14;border-radius:16px;padding:11px 13px;font-size:14px;color:var(--txt);white-space:pre-wrap}
   .who{font-size:11.5px;font-weight:800;opacity:.8;margin-bottom:2px}
   .comp{display:flex;gap:8px;align-items:center;padding-top:10px;border-top:1px solid #282e21}
   .comp input{flex:1;min-width:0;height:48px;border-radius:999px;border:1.5px solid #333a2a;background:var(--surf2);color:var(--txt);padding:0 16px;font:inherit;font-size:16px;outline:none}
@@ -134,11 +140,26 @@ function renderState(){
   if(msgs.length !== lastCount){
     lastCount = msgs.length;
     list.innerHTML = msgs.length ? msgs.map(m => {
-      if(String(m.body||'').startsWith('[Order Update]')){
-        return '<div class="sys">'+esc(m.body.replace('[Order Update]','').trim())+'</div>';
+      const raw = String(m.body||'');
+      if(raw.startsWith('[Order Embed]')){
+        try{
+          const e = JSON.parse(raw.slice('[Order Embed]'.length));
+          return '<div class="embed"><div class="embed-top"><span class="embed-tag">COMMISSION REQUEST</span>'+
+            '<span class="pill" style="padding:4px 10px;font-size:11.5px">'+esc(e.category||'Custom')+'</span></div>'+
+            '<div style="font-size:19px;font-weight:900">'+esc(e.title)+'</div>'+
+            '<div style="font-size:12.5px;color:var(--mut);margin-top:2px">'+esc(e.clientName)+' • '+esc(e.clientEmail)+'</div>'+
+            '<div class="embed-grid"><div class="embed-tile" style="background:var(--lime-bg);color:var(--lime-fg)">'+
+            '<div style="font-size:10.5px;font-weight:800;opacity:.85">BUDGET</div><div style="font-size:16px;font-weight:900;margin-top:2px">'+esc(e.budgetFormatted)+'</div></div>'+
+            '<div class="embed-tile" style="background:var(--blue-bg);color:var(--blue-fg)">'+
+            '<div style="font-size:10.5px;font-weight:800;opacity:.85">REF ID</div><div style="font-size:16px;font-weight:900;margin-top:2px">#'+esc(e.refId||'ORDER')+'</div></div></div>'+
+            '<div class="embed-notes">'+esc(e.comments||'No extra comments.')+'</div></div>';
+        }catch(_){}
+      }
+      if(raw.startsWith('[Order Update]')){
+        return '<div class="sys">'+esc(raw.replace('[Order Update]','').trim())+'</div>';
       }
       const me = m.senderRole === 'CLIENT';
-      return '<div class="bub '+(me?'me':'them')+'"><div class="who">'+(me?'You':'Creator')+'</div>'+esc(m.body)+'</div>';
+      return '<div class="bub '+(me?'me':'them')+'"><div class="who">'+(me?'You':'Creator')+'</div>'+esc(raw)+'</div>';
     }).join('') : '<div class="sys">Connected • Send a message below anytime</div>';
     list.scrollTop = list.scrollHeight;
   }
