@@ -28,21 +28,46 @@ data class GlobalServerSettings(
     val proMaxDevices: Int = 10,
     val proAiTradeEstimation: Boolean = true,
     val proCommissionImages: Boolean = true,
+    val aiProvider: String = "GEMINI",
+    val aiModel: String = "gemini-2.5-flash",
+    val aiApiKey: String = "",
+    val aiApiKeyConfigured: Boolean = false,
+    val clearAiApiKey: Boolean = false,
 ) {
-    fun sanitized(): GlobalServerSettings = copy(
-        instanceName = instanceName.trim().ifBlank { "Mintara Cloud" }.take(80),
-        announcementBanner = announcementBanner.trim().take(280),
-        adminSessionDays = adminSessionDays.coerceIn(1, 90),
-        freeMaxStorageMb = freeMaxStorageMb.coerceIn(1L, 1_048_576L),
-        freeMaxRequestLinks = freeMaxRequestLinks.coerceIn(1, 10_000),
-        freeMaxCommissionsPerLink = freeMaxCommissionsPerLink.coerceIn(1, 100_000),
-        freeMaxMessageChars = freeMaxMessageChars.coerceIn(50, 20_000),
-        freeMaxDevices = freeMaxDevices.coerceIn(1, 100),
-        proMaxStorageMb = proMaxStorageMb.coerceIn(1L, 1_048_576L),
-        proMaxRequestLinks = proMaxRequestLinks.coerceIn(1, 100_000),
-        proMaxCommissionsPerLink = proMaxCommissionsPerLink.coerceIn(1, 1_000_000),
-        proMaxMessageChars = proMaxMessageChars.coerceIn(50, 50_000),
-        proMaxDevices = proMaxDevices.coerceIn(1, 500),
+    fun sanitized(previousKey: String = ""): GlobalServerSettings {
+        val nextKey = when {
+            clearAiApiKey -> ""
+            aiApiKey.trim().isNotEmpty() -> aiApiKey.trim()
+            else -> previousKey
+        }
+        return copy(
+            instanceName = instanceName.trim().ifBlank { "Mintara Cloud" }.take(80),
+            announcementBanner = announcementBanner.trim().take(280),
+            adminSessionDays = adminSessionDays.coerceIn(1, 90),
+            freeMaxStorageMb = freeMaxStorageMb.coerceIn(1L, 1_048_576L),
+            freeMaxRequestLinks = freeMaxRequestLinks.coerceIn(1, 10_000),
+            freeMaxCommissionsPerLink = freeMaxCommissionsPerLink.coerceIn(1, 100_000),
+            freeMaxMessageChars = freeMaxMessageChars.coerceIn(50, 20_000),
+            freeMaxDevices = freeMaxDevices.coerceIn(1, 100),
+            proMaxStorageMb = proMaxStorageMb.coerceIn(1L, 1_048_576L),
+            proMaxRequestLinks = proMaxRequestLinks.coerceIn(1, 100_000),
+            proMaxCommissionsPerLink = proMaxCommissionsPerLink.coerceIn(1, 1_000_000),
+            proMaxMessageChars = proMaxMessageChars.coerceIn(50, 50_000),
+            proMaxDevices = proMaxDevices.coerceIn(1, 500),
+            aiProvider = if (aiProvider.equals("OPENAI", ignoreCase = true)) "OPENAI" else "GEMINI",
+            aiModel = aiModel.trim().ifBlank { "gemini-2.5-flash" }.take(64),
+            aiApiKey = nextKey,
+            aiApiKeyConfigured = nextKey.isNotEmpty(),
+            clearAiApiKey = false,
+        )
+    }
+
+    fun redactedForAdminUi(): GlobalServerSettings = copy(
+        aiApiKey = "",
+        aiApiKeyConfigured = aiApiKey.isNotEmpty() ||
+            !System.getenv("GEMINI_API_KEY").isNullOrBlank() ||
+            !System.getenv("OPENAI_API_KEY").isNullOrBlank(),
+        clearAiApiKey = false,
     )
 
     fun defaultsFor(tier: PlanTier): AccountQuotaLimits = when (tier) {
@@ -142,6 +167,8 @@ internal data class PersistedStoreSnapshot(
     val accounts: List<PersistedAccountRecord> = emptyList(),
     val validTokens: Map<String, String> = emptyMap(),
     val revokedAdminSessionNonces: Set<String> = emptySet(),
+    val publicLinks: List<StoredPublicLink> = emptyList(),
+    val webSubmissions: List<StoredWebSubmission> = emptyList(),
 )
 
 internal object AdminSessionSigner {
@@ -209,3 +236,6 @@ internal fun TenantIsolatedStore.updateAccountSecurity(
     persistState()
     return getAccountSummary(tenantId)
 }
+
+internal fun TenantIsolatedStore.submissionsForTenant(tenantId: String): List<StoredWebSubmission> =
+    webSubmissionsByTenant[tenantId]?.toList().orEmpty()

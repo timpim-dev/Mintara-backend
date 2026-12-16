@@ -160,6 +160,12 @@ internal fun Route.registerFeatureQuotaRoutes(store: TenantIsolatedStore) {
         call.respond(HttpStatusCode.Created, saved)
     }
 
+    get("/api/v1/commissions/submissions") {
+        val tenantId = store.resolveTenant(call.request.header("Authorization"))
+            ?: return@get call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "Authentication required"))
+        call.respond(HttpStatusCode.OK, store.submissionsForTenant(tenantId))
+    }
+
     post("/api/v1/trade/ai-estimate") {
         val tenantId = store.resolveTenant(call.request.header("Authorization"))
             ?: return@post call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "Authentication required"))
@@ -174,24 +180,7 @@ internal fun Route.registerFeatureQuotaRoutes(store: TenantIsolatedStore) {
         if (req.itemTitle.isBlank()) {
             return@post call.respond(HttpStatusCode.BadRequest, mapOf("error" to "Item title required"))
         }
-        val base = req.baselineMinor.coerceAtLeast(1000L)
-        val factor = when (req.condition.uppercase()) {
-            "NEW", "MINT" -> 115L
-            "FAIR", "WORN" -> 78L
-            else -> 100L
-        }
-        val mid = (base * factor) / 100L
-        call.respond(
-            HttpStatusCode.OK,
-            AiTradeEstimateResponse(
-                itemTitle = req.itemTitle.trim(),
-                estimatedLowMinor = (mid * 85L) / 100L,
-                estimatedMidMinor = mid,
-                estimatedHighMinor = (mid * 115L) / 100L,
-                currencyCode = req.currencyCode.uppercase(),
-                confidenceNote = "Pro estimation range based on item condition (${req.condition}) and market variance.",
-            ),
-        )
+        call.respond(HttpStatusCode.OK, BackendAiEstimator.estimate(req, store.globalSettings))
     }
 }
 
@@ -294,7 +283,7 @@ private fun Route.registerAdminManagementEndpoints(
         if (!isAdminAuthenticated(call, config, store)) {
             return@get call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "Admin session required"))
         }
-        call.respond(HttpStatusCode.OK, store.globalSettings)
+        call.respond(HttpStatusCode.OK, store.globalSettings.redactedForAdminUi())
     }
 
     put("/api/v1/admin/settings") {
@@ -302,7 +291,7 @@ private fun Route.registerAdminManagementEndpoints(
             return@put call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "Admin session required"))
         }
         val req = call.receive<GlobalServerSettings>()
-        call.respond(HttpStatusCode.OK, store.updateGlobalSettings(req))
+        call.respond(HttpStatusCode.OK, store.updateGlobalSettings(req).redactedForAdminUi())
     }
 
     post("/api/v1/admin/accounts") {

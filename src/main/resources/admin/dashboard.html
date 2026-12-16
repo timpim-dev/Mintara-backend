@@ -155,6 +155,21 @@
             <label><input id="gsPImg" type="checkbox"/> Commission Images</label>
           </div>
         </div>
+        <div class="subbox">
+          <h4>AI Trade Price Estimator Key <span id="gsAiKeyPill" class="pill" style="margin-left:6px">Not Set</span></h4>
+          <div class="sgrid" style="grid-template-columns:1fr 1fr">
+            <div class="field"><label>AI Provider</label>
+              <select id="gsAiProv"><option value="GEMINI">Google Gemini</option><option value="OPENAI">OpenAI</option></select>
+            </div>
+            <div class="field"><label>AI Model</label><input id="gsAiModel" placeholder="gemini-2.5-flash"/></div>
+          </div>
+          <div class="field"><label>API Key (Gemini AIza… or OpenAI sk-…; blank keeps existing)</label>
+            <input id="gsAiKey" type="password" placeholder="Paste API key to save or rotate"/>
+          </div>
+          <div class="row" style="font-size:12px">
+            <label><input id="gsAiClear" type="checkbox"/> Clear saved AI API key on save</label>
+          </div>
+        </div>
       </div>
     </div>
 
@@ -305,6 +320,13 @@ function populateGlobalSettings(gs){
   document.getElementById('gsPChars').value = gs.proMaxMessageChars;
   document.getElementById('gsPAi').checked = !!gs.proAiTradeEstimation;
   document.getElementById('gsPImg').checked = !!gs.proCommissionImages;
+  document.getElementById('gsAiProv').value = gs.aiProvider || 'GEMINI';
+  document.getElementById('gsAiModel').value = gs.aiModel || 'gemini-2.5-flash';
+  document.getElementById('gsAiKey').value = '';
+  document.getElementById('gsAiClear').checked = false;
+  const kp = document.getElementById('gsAiKeyPill');
+  kp.textContent = gs.aiApiKeyConfigured ? 'Key Configured' : 'Not Set';
+  kp.className = gs.aiApiKeyConfigured ? 'pill ok' : 'pill';
 }
 async function saveGlobalSettings(){
   const n = (id, def) => { const v = Number(document.getElementById(id).value); return Number.isFinite(v)&&v>0 ? v : def; };
@@ -327,7 +349,11 @@ async function saveGlobalSettings(){
     proMaxCommissionsPerLink: n('gsPComm', 200),
     proMaxMessageChars: n('gsPChars', 500),
     proAiTradeEstimation: document.getElementById('gsPAi').checked,
-    proCommissionImages: document.getElementById('gsPImg').checked
+    proCommissionImages: document.getElementById('gsPImg').checked,
+    aiProvider: document.getElementById('gsAiProv').value,
+    aiModel: document.getElementById('gsAiModel').value,
+    aiApiKey: document.getElementById('gsAiKey').value,
+    clearAiApiKey: document.getElementById('gsAiClear').checked
   };
   const r = await apiFetch('/api/v1/admin/settings',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
   if(r.ok){

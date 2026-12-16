@@ -201,9 +201,25 @@ data class CustomerSubmissionRequest(
     val desiredColor: String,
     val quantity: Int = 1,
     val notes: String? = null,
+    val budgetMinor: Long = 0L,
+    val currencyCode: String = "USD",
     val privacyAccepted: Boolean,
 )
 
+@Serializable
+data class StoredWebSubmission(
+    val submissionId: String,
+    val tenantId: String,
+    val customerName: String,
+    val customerContact: String,
+    val requestedItem: String,
+    val notes: String = "",
+    val budgetMinor: Long = 0L,
+    val currencyCode: String = "USD",
+    val createdAtUtc: Long = 0L,
+)
+
+@Serializable
 internal data class StoredPublicLink(
     val id: String,
     val tenantId: String,

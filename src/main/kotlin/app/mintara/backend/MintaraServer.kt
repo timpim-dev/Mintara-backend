@@ -1,8 +1,10 @@
 package app.mintara.backend
 
+import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.serialization.kotlinx.json.json
 import io.ktor.server.application.Application
+import io.ktor.server.application.ApplicationCall
 import io.ktor.server.application.install
 import io.ktor.server.engine.embeddedServer
 import io.ktor.server.netty.Netty
@@ -11,7 +13,9 @@ import io.ktor.server.plugins.defaultheaders.DefaultHeaders
 import io.ktor.server.request.header
 import io.ktor.server.request.receive
 import io.ktor.server.request.receiveText
+import io.ktor.server.response.header
 import io.ktor.server.response.respond
+import io.ktor.server.response.respondText
 import io.ktor.server.routing.delete
 import io.ktor.server.routing.get
 import io.ktor.server.routing.post
@@ -115,6 +119,7 @@ class TenantIsolatedStore(
     private val publicLinksByHash = ConcurrentHashMap<String, StoredPublicLink>()
     private val publicLinksById = ConcurrentHashMap<String, StoredPublicLink>()
     private val submissionsByTenant = ConcurrentHashMap<String, MutableList<CustomerSubmissionRequest>>()
+    internal val webSubmissionsByTenant = ConcurrentHashMap<String, MutableList<StoredWebSubmission>>()
 
     init {
         StoreDiskCodec.load(persistenceFile)?.let { snap ->
@@ -126,11 +131,18 @@ class TenantIsolatedStore(
                 tenantIdByEmail[stored.email] = stored.tenantId
             }
             validTokens.putAll(snap.validTokens.filterValues { accountsByTenant.containsKey(it) })
+            snap.publicLinks.forEach { link ->
+                publicLinksById[link.id] = link
+                publicLinksByHash[link.tokenHash] = link
+            }
+            snap.webSubmissions.forEach { sub ->
+                webSubmissionsByTenant.computeIfAbsent(sub.tenantId) { mutableListOf() }.add(sub)
+            }
         }
     }
 
     fun updateGlobalSettings(updated: GlobalServerSettings): GlobalServerSettings {
-        val clean = updated.sanitized()
+        val clean = updated.sanitized(previousKey = globalSettings.aiApiKey)
         globalSettings = clean
         persistState()
         return clean
@@ -145,6 +157,8 @@ class TenantIsolatedStore(
                 accounts = accountsByTenant.values.map(PersistedAccountRecord::fromStored),
                 validTokens = validTokens.toMap(),
                 revokedAdminSessionNonces = revokedAdminNonces.toSet(),
+                publicLinks = publicLinksById.values.toList(),
+                webSubmissions = webSubmissionsByTenant.values.flatten(),
             ),
         )
     }
@@ -240,7 +254,8 @@ class TenantIsolatedStore(
             suspended = acc.suspended,
             storageUsedBytes = acc.storageUsedBytes,
             activeLinksCount = activeLinks,
-            totalCommissionsCount = submissionsByTenant[acc.tenantId]?.size ?: 0,
+            totalCommissionsCount = (submissionsByTenant[acc.tenantId]?.size ?: 0) +
+                (webSubmissionsByTenant[acc.tenantId]?.size ?: 0),
             totalMessagesCount = acc.totalMessagesCount,
             createdAtUtc = acc.createdAtUtc,
             lastActiveUtc = acc.lastActiveUtc,
@@ -329,7 +344,7 @@ class TenantIsolatedStore(
             totalCommissions = summaries.sumOf { it.totalCommissionsCount },
             regionUsageMap = regions,
             accounts = summaries,
-            globalSettings = globalSettings,
+            globalSettings = globalSettings.redactedForAdminUi(),
         )
     }
 
@@ -390,6 +405,7 @@ class TenantIsolatedStore(
         )
         publicLinksByHash[hash] = stored
         publicLinksById[linkId] = stored
+        persistState()
         return CreatePublicLinkResponse(linkId = linkId, rawToken = rawToken, publicPath = "/public/r/$rawToken")
     }
 
@@ -404,13 +420,28 @@ class TenantIsolatedStore(
         val link = publicLinksById[linkId] ?: return false
         if (link.tenantId != tenantId) return false // Strict tenant isolation (prevents BOLA/IDOR)
         link.revoked = true
+        persistState()
         return true
     }
 
     internal fun recordSubmission(link: StoredPublicLink, sub: CustomerSubmissionRequest): String {
         link.requestCount++
-        submissionsByTenant.computeIfAbsent(link.tenantId) { mutableListOf() }.add(sub)
-        return BackendIdGenerator.newUuid()
+        val subId = BackendIdGenerator.newUuid()
+        webSubmissionsByTenant.computeIfAbsent(link.tenantId) { mutableListOf() }.add(
+            StoredWebSubmission(
+                submissionId = subId,
+                tenantId = link.tenantId,
+                customerName = sub.customerName.trim(),
+                customerContact = sub.customerContact.trim(),
+                requestedItem = sub.requestedItem.trim(),
+                notes = sub.notes?.trim().orEmpty(),
+                budgetMinor = sub.budgetMinor,
+                currencyCode = sub.currencyCode.uppercase(),
+                createdAtUtc = System.currentTimeMillis(),
+            ),
+        )
+        persistState()
+        return subId
     }
 }
 
@@ -532,24 +563,44 @@ private fun io.ktor.server.routing.Route.registerPublicLinkRoutes(
         }
         call.respond(HttpStatusCode.NoContent)
     }
-    get("/public/r/{token}") {
-        val token = call.parameters["token"].orEmpty()
-        val link = store.getActivePublicLink(token, System.currentTimeMillis())
-            ?: return@get call.respond(HttpStatusCode.NotFound, mapOf("error" to "Link invalid, expired, or revoked"))
+    get("/public/r/{token}") { respondPublicLinkViewOrHtml(call, store) }
+    get("/api/public/r/{token}") { respondPublicLinkViewOrHtml(call, store) }
+    post("/public/r/{token}/submit") { handlePublicSubmission(call, store) }
+    post("/api/public/r/{token}/submit") { handlePublicSubmission(call, store) }
+    registerPublicUploadRoute(store, config)
+}
+
+private suspend fun respondPublicLinkViewOrHtml(call: ApplicationCall, store: TenantIsolatedStore) {
+    val token = call.parameters["token"].orEmpty()
+    val wantsHtml = call.request.header("Accept").orEmpty().contains("text/html", ignoreCase = true)
+    val link = store.getActivePublicLink(token, System.currentTimeMillis())
+    if (wantsHtml) {
+        call.response.header(
+            "Content-Security-Policy",
+            "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-ancestors 'none'",
+        )
+        if (link == null) {
+            call.respondText(PublicCommissionPortalHtml.renderInvalidOrExpired(), ContentType.Text.Html, HttpStatusCode.NotFound)
+        } else {
+            call.respondText(PublicCommissionPortalHtml.renderActive(token, link.view), ContentType.Text.Html, HttpStatusCode.OK)
+        }
+    } else if (link == null) {
+        call.respond(HttpStatusCode.NotFound, mapOf("error" to "Link invalid, expired, or revoked"))
+    } else {
         call.respond(HttpStatusCode.OK, link.view)
     }
-    post("/public/r/{token}/submit") {
-        val token = call.parameters["token"].orEmpty()
-        val link = store.getActivePublicLink(token, System.currentTimeMillis())
-            ?: return@post call.respond(HttpStatusCode.NotFound, mapOf("error" to "Link invalid, expired, or revoked"))
-        val req = call.receive<CustomerSubmissionRequest>()
-        if (!req.privacyAccepted || req.customerName.isBlank() || req.requestedItem.isBlank()) {
-            return@post call.respond(HttpStatusCode.BadRequest, mapOf("error" to "Privacy acceptance and item details required"))
-        }
-        val subId = store.recordSubmission(link, req)
-        call.respond(HttpStatusCode.Created, SubmissionReceiptResponse(submissionId = subId))
+}
+
+private suspend fun handlePublicSubmission(call: ApplicationCall, store: TenantIsolatedStore) {
+    val token = call.parameters["token"].orEmpty()
+    val link = store.getActivePublicLink(token, System.currentTimeMillis())
+        ?: return call.respond(HttpStatusCode.NotFound, mapOf("error" to "Link invalid, expired, or revoked"))
+    val req = call.receive<CustomerSubmissionRequest>()
+    if (!req.privacyAccepted || req.customerName.isBlank() || req.requestedItem.isBlank()) {
+        return call.respond(HttpStatusCode.BadRequest, mapOf("error" to "Privacy acceptance and item details required"))
     }
-    registerPublicUploadRoute(store, config)
+    val subId = store.recordSubmission(link, req)
+    call.respond(HttpStatusCode.Created, SubmissionReceiptResponse(submissionId = subId))
 }
 
 private fun io.ktor.server.routing.Route.registerPublicUploadRoute(
