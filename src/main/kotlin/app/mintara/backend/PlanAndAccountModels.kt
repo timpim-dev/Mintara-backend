@@ -213,7 +213,7 @@ data class AdminDashboardSnapshot(
 internal data class StoredAccount(
     val tenantId: String,
     val email: String,
-    val passwordHash: String,
+    var passwordHash: String,
     var planTier: PlanTier = PlanTier.FREE,
     var region: String = "EU",
     var suspended: Boolean = false,

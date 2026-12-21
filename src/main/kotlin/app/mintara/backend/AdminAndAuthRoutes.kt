@@ -11,26 +11,44 @@ import io.ktor.server.response.respond
 import io.ktor.server.response.respondText
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
+import io.ktor.server.routing.delete
 import io.ktor.server.routing.patch
 import io.ktor.server.routing.post
 import io.ktor.server.routing.put
+import kotlinx.serialization.Serializable
 import java.security.MessageDigest
+
+@Serializable
+data class AdminResetPasswordRequest(
+    val newPassword: String,
+)
 
 private const val ADMIN_COOKIE_NAME = "mintara_admin_session"
 private const val ADMIN_SESSION_HEADER = "X-Admin-Session"
 
+@Suppress("CyclomaticComplexMethod")
 internal fun Route.registerAuthRoutes(
     store: TenantIsolatedStore,
     config: BackendConfig,
     twoFactor: EmailTwoFactorManager,
+    rateLimiter: RequestRateLimiter,
 ) {
     post("/api/v1/auth/register") {
+        if (!rateLimiter.allow("register:${extractClientIp(call)}")) {
+            return@post call.respond(HttpStatusCode.TooManyRequests, mapOf("error" to "Too many requests"))
+        }
         handleRegister(call, store, config, twoFactor)
     }
     post("/api/v1/auth/login") {
+        if (!rateLimiter.allow("login:${extractClientIp(call)}")) {
+            return@post call.respond(HttpStatusCode.TooManyRequests, mapOf("error" to "Too many requests"))
+        }
         handleLogin(call, store, config, twoFactor)
     }
     post("/api/v1/auth/verify-2fa") {
+        if (!rateLimiter.allow("verify-2fa:${extractClientIp(call)}")) {
+            return@post call.respond(HttpStatusCode.TooManyRequests, mapOf("error" to "Too many requests"))
+        }
         val req = call.receive<VerifyEmail2faRequest>()
         when (val result = twoFactor.verifyChallenge(TwoFactorScope.ACCOUNT_AUTH, req.challengeId, req.code)) {
             is OtpVerifyResult.Rejected -> call.respond(HttpStatusCode.Unauthorized, mapOf("error" to result.reason))
@@ -47,6 +65,22 @@ internal fun Route.registerAuthRoutes(
         val summary = store.getAccountSummary(tenantId)
             ?: return@get call.respond(HttpStatusCode.NotFound, mapOf("error" to "Account not found"))
         call.respond(HttpStatusCode.OK, summary)
+    }
+    get("/api/v1/auth/export") {
+        val tenantId = store.resolveTenant(call.request.header("Authorization"))
+            ?: return@get call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "Authentication required"))
+        val export = store.exportTenantData(tenantId)
+            ?: return@get call.respond(HttpStatusCode.NotFound, mapOf("error" to "Account not found"))
+        call.response.header("Content-Disposition", "attachment; filename=mintara-account-export.json")
+        call.respondText(export, ContentType.Application.Json)
+    }
+    delete("/api/v1/auth/account") {
+        val tenantId = store.resolveTenant(call.request.header("Authorization"))
+            ?: return@delete call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "Authentication required"))
+        if (!store.deleteTenant(tenantId)) {
+            return@delete call.respond(HttpStatusCode.NotFound, mapOf("error" to "Account not found"))
+        }
+        call.respond(HttpStatusCode.NoContent)
     }
     patch("/api/v1/auth/security") {
         val tenantId = store.resolveTenant(call.request.header("Authorization"))
@@ -133,7 +167,7 @@ private suspend fun respondWith2faChallenge(
     }.onSuccess { challenge ->
         call.respond(HttpStatusCode.Accepted, challenge)
     }.onFailure { ex ->
-        call.respond(HttpStatusCode.BadGateway, mapOf("error" to "Failed to send 2FA email: ${ex.message}"))
+        call.respond(HttpStatusCode.BadGateway, mapOf("error" to "Unable to deliver the verification email"))
     }
 }
 
@@ -238,7 +272,7 @@ private fun Route.registerAdminAuthEndpoints(
             }.getOrElse { ex ->
                 return@post call.respond(
                     HttpStatusCode.BadGateway,
-                    mapOf("error" to "Failed to send admin 2FA email: ${ex.message}"),
+                    mapOf("error" to "Unable to deliver the administrator verification email"),
                 )
             }
             return@post call.respond(HttpStatusCode.Accepted, challenge)
@@ -272,6 +306,7 @@ private fun Route.registerAdminAuthEndpoints(
     }
 }
 
+@Suppress("CyclomaticComplexMethod", "LongMethod")
 private fun Route.registerAdminManagementEndpoints(
     store: TenantIsolatedStore,
     config: BackendConfig,
@@ -324,6 +359,70 @@ private fun Route.registerAdminManagementEndpoints(
             ?: return@patch call.respond(HttpStatusCode.NotFound, mapOf("error" to "Account not found"))
         call.respond(HttpStatusCode.OK, updated)
     }
+
+    post("/api/v1/admin/accounts/{tenantId}/reset-password") {
+        if (!isAdminAuthenticated(call, config, store)) {
+            return@post call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "Admin session required"))
+        }
+        val tenantId = call.parameters["tenantId"].orEmpty()
+        val req = call.receive<AdminResetPasswordRequest>()
+        if (req.newPassword.length < 8) {
+            return@post call.respond(HttpStatusCode.BadRequest, mapOf("error" to "Password must be at least 8 characters"))
+        }
+        if (!store.resetPasswordForTenant(tenantId, req.newPassword)) {
+            return@post call.respond(HttpStatusCode.NotFound, mapOf("error" to "Account not found"))
+        }
+        call.respond(HttpStatusCode.OK, mapOf("status" to "password_reset"))
+    }
+
+    post("/api/v1/admin/accounts/{tenantId}/revoke-sessions") {
+        if (!isAdminAuthenticated(call, config, store)) {
+            return@post call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "Admin session required"))
+        }
+        val tenantId = call.parameters["tenantId"].orEmpty()
+        if (store.getAccountSummary(tenantId) == null) {
+            return@post call.respond(HttpStatusCode.NotFound, mapOf("error" to "Account not found"))
+        }
+        store.validTokens.entries.removeIf { it.value.substringBefore('|') == tenantId }
+        store.persistState()
+        call.respond(HttpStatusCode.OK, mapOf("status" to "sessions_revoked"))
+    }
+
+    delete("/api/v1/admin/accounts/{tenantId}") {
+        if (!isAdminAuthenticated(call, config, store)) {
+            return@delete call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "Admin session required"))
+        }
+        val tenantId = call.parameters["tenantId"].orEmpty()
+        if (!store.deleteTenant(tenantId)) {
+            return@delete call.respond(HttpStatusCode.NotFound, mapOf("error" to "Account not found"))
+        }
+        call.respond(HttpStatusCode.NoContent)
+    }
+
+    get("/api/v1/admin/support") {
+        if (!isAdminAuthenticated(call, config, store)) {
+            return@get call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "Admin session required"))
+        }
+        call.respond(HttpStatusCode.OK, store.listSupportTickets())
+    }
+
+    patch("/api/v1/admin/support/{ticketId}") {
+        if (!isAdminAuthenticated(call, config, store)) {
+            return@patch call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "Admin session required"))
+        }
+        val id = call.parameters["ticketId"].orEmpty()
+        val body = call.receive<SupportStatusPatchRequest>()
+        val updated = store.updateSupportTicketStatus(id, body.status)
+            ?: return@patch call.respond(HttpStatusCode.NotFound, mapOf("error" to "Ticket not found"))
+        call.respond(HttpStatusCode.OK, updated)
+    }
+
+    get("/api/v1/admin/telemetry/crashes") {
+        if (!isAdminAuthenticated(call, config, store)) {
+            return@get call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "Admin session required"))
+        }
+        call.respond(HttpStatusCode.OK, store.listCrashReports())
+    }
 }
 
 private fun issuePersistentAdminSession(
@@ -354,14 +453,14 @@ private fun isHttpsRequest(call: ApplicationCall): Boolean {
     return proto.contains("https", ignoreCase = true) || cfVisitor.contains("https", ignoreCase = true)
 }
 
-private fun isAllowedAdminHost(call: ApplicationCall, config: BackendConfig): Boolean {
+internal fun isAllowedAdminHost(call: ApplicationCall, config: BackendConfig): Boolean {
     val rawHost = (call.request.header("X-Forwarded-Host") ?: call.request.header("Host")).orEmpty()
     val hostOnly = rawHost.substringBefore(':').trim().lowercase()
     val isLocalDevHost = hostOnly in setOf("", "localhost", "127.0.0.1")
     return hostOnly == config.adminDomain.trim().lowercase() || (!config.strictAdminDomain && isLocalDevHost)
 }
 
-private fun isAdminAuthenticated(
+internal fun isAdminAuthenticated(
     call: ApplicationCall,
     config: BackendConfig,
     store: TenantIsolatedStore,

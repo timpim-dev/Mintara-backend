@@ -162,6 +162,36 @@ internal data class PersistedAccountRecord(
 }
 
 @Serializable
+data class SupportTicketRecord(
+    val id: String,
+    val email: String,
+    val subject: String,
+    val message: String,
+    val continent: String = "UNSPECIFIED",
+    val status: String = "OPEN",
+    val createdAtUtc: Long,
+)
+
+@Serializable
+data class AnonymousCrashRecord(
+    val id: String,
+    val appVersion: String,
+    val platform: String,
+    val continentCode: String,
+    val summary: String,
+    val receivedAtUtc: Long,
+)
+
+@Serializable
+data class EncryptedBackupEnvelope(
+    val tenantId: String = "",
+    val schemaVersion: Int = 1,
+    val ciphertext: String,
+    val sizeBytes: Long = 0L,
+    val updatedAtUtc: Long = 0L,
+)
+
+@Serializable
 internal data class PersistedStoreSnapshot(
     val globalSettings: GlobalServerSettings = GlobalServerSettings(),
     val accounts: List<PersistedAccountRecord> = emptyList(),
@@ -170,6 +200,9 @@ internal data class PersistedStoreSnapshot(
     val publicLinks: List<StoredPublicLink> = emptyList(),
     val webSubmissions: List<StoredWebSubmission> = emptyList(),
     val webChatMessages: List<StoredWebChatMessage> = emptyList(),
+    val supportTickets: List<SupportTicketRecord> = emptyList(),
+    val crashReports: List<AnonymousCrashRecord> = emptyList(),
+    val encryptedBackups: Map<String, EncryptedBackupEnvelope> = emptyMap(),
 )
 
 internal object AdminSessionSigner {
