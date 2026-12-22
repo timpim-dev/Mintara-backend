@@ -40,6 +40,10 @@ data class BackendConfig(
         recognizableTag64 = null,
     ),
     val requireOfficialAttestation: Boolean = false,
+    val clamAvHost: String? = null,
+    val clamAvPort: Int = 3310,
+    val allowUnscannedQuarantine: Boolean = false,
+    val uploadsDir: String? = null,
 ) {
     init {
         require(jwtSecret.length >= 32 && !jwtSecret.contains("CHANGE_ME")) {
@@ -94,6 +98,10 @@ data class BackendConfig(
                 databaseProvider = dbConfig,
                 officialIdentity = officialIdentity,
                 requireOfficialAttestation = env["MINTARA_REQUIRE_OFFICIAL"]?.equals("true", ignoreCase = true) == true,
+                clamAvHost = env["CLAMAV_HOST"]?.trim()?.ifBlank { null },
+                clamAvPort = env["CLAMAV_PORT"]?.toIntOrNull() ?: 3310,
+                allowUnscannedQuarantine = env["MINTARA_ALLOW_UNSCANNED_QUARANTINE"]?.equals("true", ignoreCase = true) == true,
+                uploadsDir = env["MINTARA_UPLOADS_DIR"]?.trim()?.ifBlank { null },
             )
         }
     }

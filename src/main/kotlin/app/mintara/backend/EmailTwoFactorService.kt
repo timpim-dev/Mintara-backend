@@ -212,6 +212,27 @@ class EmailTwoFactorManager(
         }
     }
 
+    fun purgeChallengesForSubject(subjectId: String): Int {
+        var removed = 0
+        challenges.entries.removeIf { entry ->
+            val match = entry.value.subjectId == subjectId
+            if (match) removed++
+            match
+        }
+        return removed
+    }
+
+    fun purgeExpiredChallenges(): Int {
+        val now = nowMillisProvider()
+        var removed = 0
+        challenges.entries.removeIf { entry ->
+            val expired = now > entry.value.expiresAtUtc
+            if (expired) removed++
+            expired
+        }
+        return removed
+    }
+
     companion object {
         private const val EXPIRY_MILLIS = 10L * 60L * 1000L
         private const val MAX_ATTEMPTS = 5

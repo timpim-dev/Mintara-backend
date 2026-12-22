@@ -80,6 +80,7 @@ internal fun Route.registerAuthRoutes(
         if (!store.deleteTenant(tenantId)) {
             return@delete call.respond(HttpStatusCode.NotFound, mapOf("error" to "Account not found"))
         }
+        twoFactor.purgeChallengesForSubject(tenantId)
         call.respond(HttpStatusCode.NoContent)
     }
     patch("/api/v1/auth/security") {
@@ -239,7 +240,7 @@ internal fun Route.registerAdminDashboardRoutes(
     }
 
     registerAdminAuthEndpoints(store, config, twoFactor)
-    registerAdminManagementEndpoints(store, config)
+    registerAdminManagementEndpoints(store, config, twoFactor)
 }
 
 private fun Route.registerAdminAuthEndpoints(
@@ -298,8 +299,8 @@ private fun Route.registerAdminAuthEndpoints(
     post("/api/v1/admin/logout") {
         listOf(call.request.cookies[ADMIN_COOKIE_NAME], call.request.header(ADMIN_SESSION_HEADER))
             .forEach { raw ->
-                AdminSessionSigner.verifyAndExtractNonce(raw, config, store.revokedAdminNonces)
-                    ?.let(store::revokeAdminSessionNonce)
+                AdminSessionSigner.verifyAndExtractSession(raw, config, store.revokedAdminNonces)
+                    ?.let { (nonce, expSec) -> store.revokeAdminSessionNonce(nonce, expSec) }
             }
         call.response.cookies.append(Cookie(name = ADMIN_COOKIE_NAME, value = "", maxAge = 0, path = "/"))
         call.respond(HttpStatusCode.OK, mapOf("status" to "logged_out"))
@@ -310,6 +311,7 @@ private fun Route.registerAdminAuthEndpoints(
 private fun Route.registerAdminManagementEndpoints(
     store: TenantIsolatedStore,
     config: BackendConfig,
+    twoFactor: EmailTwoFactorManager,
 ) {
     get("/api/v1/admin/overview") {
         if (!isAdminAuthenticated(call, config, store)) {
@@ -396,6 +398,7 @@ private fun Route.registerAdminManagementEndpoints(
         if (!store.deleteTenant(tenantId)) {
             return@delete call.respond(HttpStatusCode.NotFound, mapOf("error" to "Account not found"))
         }
+        twoFactor.purgeChallengesForSubject(tenantId)
         call.respond(HttpStatusCode.NoContent)
     }
 

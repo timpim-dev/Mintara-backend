@@ -2,11 +2,14 @@ package app.mintara.backend
 
 import kotlinx.serialization.Serializable
 import java.io.ByteArrayInputStream
+import java.io.DataOutputStream
+import java.net.InetSocketAddress
+import java.net.Socket
 import java.security.MessageDigest
 import java.util.zip.ZipInputStream
 
 enum class AllowedUploadFormat { PNG, JPEG, PDF, STL, THREE_MF, OBJ }
-enum class MalwareScanStatus { CLEAN, QUARANTINED, SCAN_UNAVAILABLE }
+enum class MalwareScanStatus { CLEAN, QUARANTINED, QUARANTINED_UNSCANNED, SCAN_UNAVAILABLE }
 
 interface MalwareScannerHook {
     fun scan(bytes: ByteArray, format: AllowedUploadFormat): MalwareScanStatus
@@ -17,8 +20,45 @@ object DefaultUnconfiguredScannerHook : MalwareScannerHook {
         MalwareScanStatus.SCAN_UNAVAILABLE
 }
 
+/**
+ * Real ClamAV `zINSTREAM` TCP scanner integration.
+ * Connects to clamd (e.g., `CLAMAV_HOST=clamav`, `CLAMAV_PORT=3310`), streams bytes in bounded
+ * chunks, and maps `OK` -> CLEAN, `FOUND` -> QUARANTINED, or any I/O failure -> SCAN_UNAVAILABLE.
+ */
+class ClamAvMalwareScannerHook(
+    private val host: String,
+    private val port: Int = 3310,
+    private val timeoutMs: Int = 8_000,
+) : MalwareScannerHook {
+    override fun scan(bytes: ByteArray, format: AllowedUploadFormat): MalwareScanStatus = runCatching {
+        Socket().use { socket ->
+            socket.connect(InetSocketAddress(host, port), timeoutMs)
+            socket.soTimeout = timeoutMs
+            val out = DataOutputStream(socket.getOutputStream())
+            out.write("zINSTREAM\u0000".toByteArray(Charsets.US_ASCII))
+            var offset = 0
+            val chunkSize = 8192
+            while (offset < bytes.size) {
+                val len = minOf(chunkSize, bytes.size - offset)
+                out.writeInt(len)
+                out.write(bytes, offset, len)
+                offset += len
+            }
+            out.writeInt(0)
+            out.flush()
+            val response = socket.getInputStream().bufferedReader(Charsets.US_ASCII).readText().trim().trimEnd('\u0000')
+            when {
+                response.endsWith("OK") -> MalwareScanStatus.CLEAN
+                response.contains("FOUND", ignoreCase = true) -> MalwareScanStatus.QUARANTINED
+                else -> MalwareScanStatus.SCAN_UNAVAILABLE
+            }
+        }
+    }.getOrDefault(MalwareScanStatus.SCAN_UNAVAILABLE)
+}
+
 sealed interface UploadValidationResult {
     data class Accepted(
+        val uploadId: String,
         val objectKey: String,
         val sanitizedFilename: String,
         val verifiedFormat: AllowedUploadFormat,
@@ -27,6 +67,7 @@ sealed interface UploadValidationResult {
         val sizeBytes: Int,
     ) : UploadValidationResult
 
+    data class ScannerUnavailable(val reason: String) : UploadValidationResult
     data class Rejected(val reason: String) : UploadValidationResult
 }
 
@@ -42,11 +83,13 @@ object UploadSecurityValidator {
     private const val MAX_3MF_UNCOMPRESSED_BYTES = 50L * 1024L * 1024L
     private const val MAX_3MF_ENTRIES = 128
 
+    @Suppress("CyclomaticComplexMethod")
     fun validate(
         originalFilename: String,
         bytes: ByteArray,
         maxSizeBytes: Long,
         scannerHook: MalwareScannerHook = DefaultUnconfiguredScannerHook,
+        allowUnscannedQuarantine: Boolean = false,
     ): UploadValidationResult {
         val preflightError = when {
             bytes.isEmpty() -> "Uploaded file is empty"
@@ -66,16 +109,27 @@ object UploadSecurityValidator {
             scanStatus == MalwareScanStatus.QUARANTINED -> UploadValidationResult.Rejected(
                 "File quarantined by malware scanner",
             )
+            scanStatus == MalwareScanStatus.SCAN_UNAVAILABLE && !allowUnscannedQuarantine ->
+                UploadValidationResult.ScannerUnavailable(
+                    "Malware scanner is unavailable; uploads are rejected until scanning is restored.",
+                )
             else -> {
                 val sha256 = MessageDigest.getInstance("SHA-256")
                     .digest(bytes)
                     .joinToString("") { "%02x".format(it) }
+                val uploadId = BackendIdGenerator.newUuid()
+                val effectiveStatus = if (scanStatus == MalwareScanStatus.CLEAN) {
+                    MalwareScanStatus.CLEAN
+                } else {
+                    MalwareScanStatus.QUARANTINED_UNSCANNED
+                }
                 UploadValidationResult.Accepted(
-                    objectKey = "quarantine/${BackendIdGenerator.newUuid()}",
+                    uploadId = uploadId,
+                    objectKey = "quarantine/$uploadId",
                     sanitizedFilename = sanitized,
                     verifiedFormat = format,
                     sha256Hex = sha256,
-                    scanStatus = scanStatus ?: MalwareScanStatus.SCAN_UNAVAILABLE,
+                    scanStatus = effectiveStatus,
                     sizeBytes = bytes.size,
                 )
             }
@@ -246,6 +300,23 @@ internal data class StoredPublicLink(
     var requestCount: Int = 0,
     val expiresAtUtc: Long? = null,
     var revoked: Boolean = false,
+    var revokedAtUtc: Long? = null,
+    val createdAtUtc: Long = 0L,
+)
+
+@Serializable
+data class StoredUploadRecord(
+    val id: String,
+    val tenantId: String,
+    val linkId: String,
+    val objectKey: String,
+    val sanitizedFilename: String,
+    val verifiedFormat: String,
+    val sha256Hex: String,
+    val scanStatus: String,
+    val sizeBytes: Long,
+    val uploadedAtUtc: Long,
+    val retentionExpiresAtUtc: Long,
 )
 
 internal fun sha256Hex(raw: String): String =

@@ -83,7 +83,7 @@ internal fun TenantIsolatedStore.createSupportTicket(
     continent: String,
 ): SupportTicketRecord {
     val ticket = SupportTicketRecord(
-        id = BackendIdGenerator.randomHexToken(6).uppercase(),
+        id = BackendIdGenerator.randomHexToken(16).take(12).uppercase(),
         email = email.take(160),
         subject = subject.take(120),
         message = message.take(2000),
@@ -121,7 +121,7 @@ internal fun TenantIsolatedStore.recordAnonymousCrash(
     summary: String,
 ): AnonymousCrashRecord {
     val rec = AnonymousCrashRecord(
-        id = BackendIdGenerator.randomHexToken(6).uppercase(),
+        id = BackendIdGenerator.randomHexToken(16).take(12).uppercase(),
         appVersion = appVersion,
         platform = platform,
         continentCode = continentCode.ifBlank { "UNSPECIFIED" },
@@ -182,6 +182,7 @@ private fun Route.registerAccountRecoveryAndDeleteRoutes(
         val tenantId = store.verifyAccountCredentials(email, req.password)
             ?: return@post call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "Invalid email or password"))
         store.deleteTenant(tenantId)
+        twoFactor.purgeChallengesForSubject(tenantId)
         call.respond(HttpStatusCode.OK, mapOf("status" to "deleted", "message" to "Your Mintara Cloud account and data were deleted."))
     }
 
@@ -191,23 +192,29 @@ private fun Route.registerAccountRecoveryAndDeleteRoutes(
         }
         val req = call.receive<AccountRecoveryRequest>()
         val email = req.email.trim().lowercase()
-        val tenantId = store.findTenantIdByEmail(email)
-            ?: return@post call.respond(
-                HttpStatusCode.OK,
-                mapOf("status" to "sent_if_exists", "message" to "If that account exists, a recovery code was sent."),
-            )
         if (!twoFactor.isDeliveryConfigured) {
             return@post call.respond(
                 HttpStatusCode.ServiceUnavailable,
                 mapOf("error" to "Email recovery requires SMTP configuration on this server."),
             )
         }
+        val uniformMsg = "If that account exists, a 6-digit recovery code was sent to your email."
+        val tenantId = store.findTenantIdByEmail(email)
+        if (tenantId == null) {
+            // Return identical status & response shape to prevent email enumeration.
+            val opaque = Email2faChallengeResponse(
+                challengeId = BackendIdGenerator.randomHexToken(24),
+                emailMasked = EmailTwoFactorManager.maskEmail(email),
+                message = uniformMsg,
+            )
+            return@post call.respond(HttpStatusCode.Accepted, opaque)
+        }
         val challenge = runCatching {
             twoFactor.issueChallenge(TwoFactorScope.ACCOUNT_AUTH, tenantId, email, "Mintara account recovery")
         }.getOrElse {
             return@post call.respond(HttpStatusCode.BadGateway, mapOf("error" to "Failed to send recovery email"))
         }
-        call.respond(HttpStatusCode.Accepted, challenge)
+        call.respond(HttpStatusCode.Accepted, challenge.copy(message = uniformMsg))
     }
 
     post("/api/v1/auth/recover/confirm") {

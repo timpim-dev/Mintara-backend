@@ -197,12 +197,68 @@ internal data class PersistedStoreSnapshot(
     val accounts: List<PersistedAccountRecord> = emptyList(),
     val validTokens: Map<String, String> = emptyMap(),
     val revokedAdminSessionNonces: Set<String> = emptySet(),
+    val revokedAdminSessionExpiries: Map<String, Long> = emptyMap(),
     val publicLinks: List<StoredPublicLink> = emptyList(),
     val webSubmissions: List<StoredWebSubmission> = emptyList(),
     val webChatMessages: List<StoredWebChatMessage> = emptyList(),
     val supportTickets: List<SupportTicketRecord> = emptyList(),
     val crashReports: List<AnonymousCrashRecord> = emptyList(),
     val encryptedBackups: Map<String, EncryptedBackupEnvelope> = emptyMap(),
+    val uploadedFiles: List<StoredUploadRecord> = emptyList(),
+)
+
+@Serializable
+data class ExportAccountProfileDto(
+    val tenantId: String,
+    val email: String,
+    val planTier: PlanTier,
+    val region: String,
+    val suspended: Boolean,
+    val storageUsedBytes: Long,
+    val totalMessagesCount: Int,
+    val createdAtUtc: Long,
+    val lastActiveUtc: Long,
+    val emailVerified: Boolean,
+    val alwaysRequireLogin2fa: Boolean,
+)
+
+@Serializable
+data class ExportPublicLinkDto(
+    val id: String,
+    val title: String,
+    val allowedMaterials: List<String>,
+    val allowedColors: List<String>,
+    val maxRequests: Int,
+    val requestCount: Int,
+    val expiresAtUtc: Long?,
+    val revoked: Boolean,
+)
+
+@Serializable
+data class ExportWebSubmissionDto(
+    val submissionId: String,
+    val customerName: String,
+    val customerContact: String,
+    val requestedItem: String,
+    val notes: String,
+    val budgetMinor: Long,
+    val currencyCode: String,
+    val createdAtUtc: Long,
+    val linkTitle: String,
+    val status: String,
+    val quotedPriceMinor: Long,
+)
+
+@Serializable
+data class TenantDataExportDto(
+    val exportedAtUtc: Long,
+    val account: ExportAccountProfileDto,
+    val publicLinks: List<ExportPublicLinkDto>,
+    val webSubmissions: List<ExportWebSubmissionDto>,
+    val webChatMessages: List<StoredWebChatMessage>,
+    val supportTickets: List<SupportTicketRecord>,
+    val uploadedFiles: List<StoredUploadRecord>,
+    val encryptedBackup: EncryptedBackupEnvelope?,
 )
 
 internal object AdminSessionSigner {
@@ -216,12 +272,12 @@ internal object AdminSessionSigner {
         return "$payload.$sig"
     }
 
-    fun verifyAndExtractNonce(
+    fun verifyAndExtractSession(
         token: String?,
         config: BackendConfig,
         revokedNonces: Set<String>,
         nowEpochSec: Long = System.currentTimeMillis() / 1000L,
-    ): String? {
+    ): Pair<String, Long>? {
         val parts = token?.trim()?.split('.') ?: return null
         val expiresAt = parts.getOrNull(1)?.toLongOrNull()
         val nonce = parts.getOrNull(2).orEmpty()
@@ -234,8 +290,15 @@ internal object AdminSessionSigner {
             providedSig.lowercase().toByteArray(Charsets.UTF_8),
             expectedSig.toByteArray(Charsets.UTF_8),
         )
-        return if (matches) nonce else null
+        return if (matches) nonce to expiresAt else null
     }
+
+    fun verifyAndExtractNonce(
+        token: String?,
+        config: BackendConfig,
+        revokedNonces: Set<String>,
+        nowEpochSec: Long = System.currentTimeMillis() / 1000L,
+    ): String? = verifyAndExtractSession(token, config, revokedNonces, nowEpochSec)?.first
 
     private fun signingKey(config: BackendConfig): ByteArray =
         "${config.jwtSecret}:admin-session:${config.adminBootstrapToken}:${config.adminDomain.lowercase()}"
@@ -248,8 +311,13 @@ internal object AdminSessionSigner {
     }
 }
 
-internal fun TenantIsolatedStore.revokeAdminSessionNonce(nonce: String) {
-    if (nonce.isNotBlank() && revokedAdminNonces.add(nonce)) {
+internal fun TenantIsolatedStore.revokeAdminSessionNonce(
+    nonce: String,
+    expiresAtEpochSec: Long = (System.currentTimeMillis() / 1000L) + 90L * 86_400L,
+) {
+    if (nonce.isNotBlank()) {
+        revokedAdminNonces.add(nonce)
+        revokedAdminNonceExpiries[nonce] = expiresAtEpochSec
         persistState()
     }
 }

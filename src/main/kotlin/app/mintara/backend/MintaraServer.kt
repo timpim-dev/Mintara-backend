@@ -30,6 +30,8 @@ import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 import java.util.Base64
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import javax.crypto.Cipher
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
@@ -81,16 +83,40 @@ internal object StoreDiskCodec {
     private const val ENCRYPTED_PREFIX = "mintara-state-v1"
     private const val GCM_TAG_BITS = 128
 
-    private const val DEFAULT_LOCAL_STATE_KEY = "mintara-local-fallback-state-key-32-chars"
-
-    private fun key(env: Map<String, String> = System.getenv()): SecretKeySpec {
-        val configured = env["MINTARA_STATE_ENCRYPTION_KEY"]?.trim()?.takeIf { it.length >= 32 }
-            ?: env["MINTARA_ADMIN_BOOTSTRAP_TOKEN"]?.trim()?.takeIf { it.length >= 32 }
-            ?: env["MINTARA_OFFICIAL_KEY"]?.trim()?.takeIf { it.length >= 32 }
-            ?: DEFAULT_LOCAL_STATE_KEY
+    fun requireKey(env: Map<String, String> = System.getenv()): SecretKeySpec {
+        val configured = env["MINTARA_STATE_ENCRYPTION_KEY"]?.trim()?.takeIf { it.length >= 32 && !it.contains("CHANGE_ME") }
+            ?: env["MINTARA_ADMIN_BOOTSTRAP_TOKEN"]?.trim()?.takeIf { it.length >= 32 && !it.contains("CHANGE_ME") }
+            ?: env["MINTARA_OFFICIAL_KEY"]?.trim()?.takeIf { it.length >= 32 && !it.contains("CHANGE_ME") }
+            ?: error(
+                "MINTARA_STATE_ENCRYPTION_KEY (at least 32 non-placeholder characters) is required for encrypted persistence.",
+            )
         return SecretKeySpec(
             MessageDigest.getInstance("SHA-256").digest(configured.toByteArray(Charsets.UTF_8)),
             "AES",
+        )
+    }
+
+    fun encryptSnapshot(snapshot: PersistedStoreSnapshot, env: Map<String, String> = System.getenv()): String {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, requireKey(env))
+        val iv = Base64.getEncoder().encodeToString(cipher.iv)
+        val ciphertext = Base64.getEncoder().encodeToString(
+            cipher.doFinal(json.encodeToString(snapshot).toByteArray(Charsets.UTF_8)),
+        )
+        return "$ENCRYPTED_PREFIX:$iv:$ciphertext"
+    }
+
+    fun decryptSnapshot(raw: String, env: Map<String, String> = System.getenv()): PersistedStoreSnapshot {
+        val parts = raw.trim().split(':', limit = 3)
+        require(parts.size == 3 && parts[0] == ENCRYPTED_PREFIX) { "Encrypted state file required" }
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(
+            Cipher.DECRYPT_MODE,
+            requireKey(env),
+            GCMParameterSpec(GCM_TAG_BITS, Base64.getDecoder().decode(parts[1])),
+        )
+        return json.decodeFromString(
+            cipher.doFinal(Base64.getDecoder().decode(parts[2])).toString(Charsets.UTF_8),
         )
     }
 
@@ -103,17 +129,7 @@ internal object StoreDiskCodec {
             save(file, Any(), migrated, env)
             return migrated
         }
-        val parts = raw.split(':', limit = 3)
-        require(parts.size == 3 && parts[0] == ENCRYPTED_PREFIX) { "Encrypted state file required" }
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(
-            Cipher.DECRYPT_MODE,
-            key(env),
-            GCMParameterSpec(GCM_TAG_BITS, Base64.getDecoder().decode(parts[1])),
-        )
-        return json.decodeFromString(
-            cipher.doFinal(Base64.getDecoder().decode(parts[2])).toString(Charsets.UTF_8),
-        )
+        return decryptSnapshot(raw, env)
     }
 
     fun save(file: File?, lock: Any, snapshot: PersistedStoreSnapshot, env: Map<String, String> = System.getenv()) {
@@ -121,13 +137,11 @@ internal object StoreDiskCodec {
         synchronized(lock) {
             file.parentFile?.mkdirs()
             val tmp = File(file.parentFile, "${file.name}.tmp")
-            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            cipher.init(Cipher.ENCRYPT_MODE, key(env))
-            val iv = Base64.getEncoder().encodeToString(cipher.iv)
-            val ciphertext = Base64.getEncoder().encodeToString(
-                cipher.doFinal(json.encodeToString(snapshot).toByteArray(Charsets.UTF_8)),
-            )
-            tmp.writeText("$ENCRYPTED_PREFIX:$iv:$ciphertext", Charsets.UTF_8)
+            tmp.writeText(encryptSnapshot(snapshot, env), Charsets.UTF_8)
+            tmp.setReadable(false, false)
+            tmp.setReadable(true, true)
+            tmp.setWritable(false, false)
+            tmp.setWritable(true, true)
             Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
         }
     }
@@ -149,8 +163,13 @@ internal class RequestRateLimiter(
     private val windowMs: Long,
 ) {
     private val hits = ConcurrentHashMap<String, MutableList<Long>>()
+    @Volatile
+    private var lastSweepUtc: Long = 0L
 
     fun allow(key: String, now: Long = System.currentTimeMillis()): Boolean {
+        if (now - lastSweepUtc >= windowMs || hits.size > 128) {
+            evictExpired(now)
+        }
         val timestamps = hits.computeIfAbsent(key) { mutableListOf() }
         synchronized(timestamps) {
             timestamps.removeIf { it <= now - windowMs }
@@ -159,19 +178,48 @@ internal class RequestRateLimiter(
             return true
         }
     }
+
+    fun evictExpired(now: Long = System.currentTimeMillis()): Int {
+        lastSweepUtc = now
+        var removed = 0
+        val it = hits.entries.iterator()
+        while (it.hasNext()) {
+            val entry = it.next()
+            val empty = synchronized(entry.value) {
+                entry.value.removeIf { ts -> ts <= now - windowMs }
+                entry.value.isEmpty()
+            }
+            if (empty) {
+                it.remove()
+                removed++
+            }
+        }
+        return removed
+    }
+
+    fun activeKeyCount(): Int = hits.size
 }
 
 @Suppress("TooManyFunctions")
-class TenantIsolatedStore(
-    private val persistenceFile: File? = null,
+class TenantIsolatedStore internal constructor(
+    private val persistenceBackend: StatePersistenceBackend? = null,
+    private val quarantineFileStore: QuarantineFileStore? = null,
 ) {
-    private val persistLock = Any()
+    constructor(
+        persistenceFile: File,
+        env: Map<String, String> = System.getenv(),
+    ) : this(
+        persistenceBackend = EncryptedFileStateBackend(persistenceFile, env),
+        quarantineFileStore = null,
+    )
+
     private val sessionTtlMs = 24L * 60L * 60L * 1000L
 
     @Volatile
     var globalSettings: GlobalServerSettings = GlobalServerSettings()
         private set
     val revokedAdminNonces: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    internal val revokedAdminNonceExpiries = ConcurrentHashMap<String, Long>()
 
     internal val accountsByTenant = ConcurrentHashMap<String, StoredAccount>()
     internal val tenantIdByEmail = ConcurrentHashMap<String, String>()
@@ -187,11 +235,13 @@ class TenantIsolatedStore(
     internal val encryptedBackupsByTenant = ConcurrentHashMap<String, EncryptedBackupEnvelope>()
     internal val webSubmissionsByTrackHash = ConcurrentHashMap<String, StoredWebSubmission>()
     internal val webChatBySubmission = ConcurrentHashMap<String, MutableList<StoredWebChatMessage>>()
+    internal val uploadedFilesById = ConcurrentHashMap<String, StoredUploadRecord>()
 
     init {
-        StoreDiskCodec.load(persistenceFile)?.let { snap ->
+        persistenceBackend?.load()?.let { snap ->
             globalSettings = snap.globalSettings.sanitized()
             revokedAdminNonces.addAll(snap.revokedAdminSessionNonces)
+            revokedAdminNonceExpiries.putAll(snap.revokedAdminSessionExpiries)
             snap.accounts.forEach { rec ->
                 val stored = rec.toStoredAccount()
                 accountsByTenant[stored.tenantId] = stored
@@ -222,6 +272,8 @@ class TenantIsolatedStore(
             supportTickets.addAll(snap.supportTickets)
             crashReports.addAll(snap.crashReports)
             encryptedBackupsByTenant.putAll(snap.encryptedBackups)
+            snap.uploadedFiles.forEach { up -> uploadedFilesById[up.id] = up }
+            runRetentionCleanup(now)
         }
     }
 
@@ -233,20 +285,20 @@ class TenantIsolatedStore(
     }
 
     internal fun persistState() {
-        StoreDiskCodec.save(
-            file = persistenceFile,
-            lock = persistLock,
-            snapshot = PersistedStoreSnapshot(
+        persistenceBackend?.save(
+            PersistedStoreSnapshot(
                 globalSettings = globalSettings,
                 accounts = accountsByTenant.values.map(PersistedAccountRecord::fromStored),
                 validTokens = validTokens.toMap(),
                 revokedAdminSessionNonces = revokedAdminNonces.toSet(),
+                revokedAdminSessionExpiries = revokedAdminNonceExpiries.toMap(),
                 publicLinks = publicLinksById.values.toList(),
                 webSubmissions = webSubmissionsByTenant.values.flatten(),
                 webChatMessages = webChatBySubmission.values.flatten(),
                 supportTickets = synchronized(supportTickets) { supportTickets.toList() },
                 crashReports = synchronized(crashReports) { crashReports.toList() },
                 encryptedBackups = encryptedBackupsByTenant.toMap(),
+                uploadedFiles = uploadedFilesById.values.toList(),
             ),
         )
     }
@@ -355,21 +407,65 @@ class TenantIsolatedStore(
     }
 
     fun exportTenantData(tenantId: String): String? {
-        if (!accountsByTenant.containsKey(tenantId)) return null
-        val snapshot = PersistedStoreSnapshot(
-            accounts = accountsByTenant.values.filter { it.tenantId == tenantId }.map(PersistedAccountRecord::fromStored),
-            validTokens = emptyMap(),
-            publicLinks = publicLinksById.values.filter { it.tenantId == tenantId },
-            webSubmissions = webSubmissionsByTenant[tenantId].orEmpty(),
-            webChatMessages = webChatBySubmission.values.flatten().filter { message ->
-                webSubmissionsByTenant[tenantId].orEmpty().any { it.submissionId == message.submissionId }
+        val acc = accountsByTenant[tenantId] ?: return null
+        val tenantSubs = webSubmissionsByTenant[tenantId].orEmpty()
+        val subIds = tenantSubs.map { it.submissionId }.toSet()
+        val exportDto = TenantDataExportDto(
+            exportedAtUtc = System.currentTimeMillis(),
+            account = ExportAccountProfileDto(
+                tenantId = acc.tenantId,
+                email = acc.email,
+                planTier = acc.planTier,
+                region = acc.region,
+                suspended = acc.suspended,
+                storageUsedBytes = acc.storageUsedBytes,
+                totalMessagesCount = acc.totalMessagesCount,
+                createdAtUtc = acc.createdAtUtc,
+                lastActiveUtc = acc.lastActiveUtc,
+                emailVerified = acc.emailVerified,
+                alwaysRequireLogin2fa = acc.alwaysRequireLogin2fa,
+            ),
+            publicLinks = publicLinksById.values
+                .filter { it.tenantId == tenantId }
+                .map { link ->
+                    ExportPublicLinkDto(
+                        id = link.id,
+                        title = link.view.title,
+                        allowedMaterials = link.view.allowedMaterials,
+                        allowedColors = link.view.allowedColors,
+                        maxRequests = link.maxRequests,
+                        requestCount = link.requestCount,
+                        expiresAtUtc = link.expiresAtUtc,
+                        revoked = link.revoked,
+                    )
+                },
+            webSubmissions = tenantSubs.map { sub ->
+                ExportWebSubmissionDto(
+                    submissionId = sub.submissionId,
+                    customerName = sub.customerName,
+                    customerContact = sub.customerContact,
+                    requestedItem = sub.requestedItem,
+                    notes = sub.notes,
+                    budgetMinor = sub.budgetMinor,
+                    currencyCode = sub.currencyCode,
+                    createdAtUtc = sub.createdAtUtc,
+                    linkTitle = sub.linkTitle,
+                    status = sub.status,
+                    quotedPriceMinor = sub.quotedPriceMinor,
+                )
             },
+            webChatMessages = webChatBySubmission.values.flatten().filter { it.submissionId in subIds },
+            supportTickets = synchronized(supportTickets) {
+                supportTickets.filter { it.email.equals(acc.email, ignoreCase = true) }
+            },
+            uploadedFiles = uploadedFilesById.values.filter { it.tenantId == tenantId },
+            encryptedBackup = encryptedBackupsByTenant[tenantId],
         )
-        return Json { encodeDefaults = true }.encodeToString(snapshot)
+        return Json { encodeDefaults = true; prettyPrint = true }.encodeToString(exportDto)
     }
 
     fun deleteTenant(tenantId: String): Boolean {
-        if (accountsByTenant.remove(tenantId) == null) return false
+        val removedAccount = accountsByTenant.remove(tenantId) ?: return false
         val tenantWebSubmissions = webSubmissionsByTenant[tenantId].orEmpty()
         val submissionIds = tenantWebSubmissions.map { it.submissionId }.toSet()
         tenantIdByEmail.entries.removeIf { it.value == tenantId }
@@ -384,9 +480,161 @@ class TenantIsolatedStore(
         }
         webSubmissionsByTenant.remove(tenantId)
         submissionIds.forEach(webChatBySubmission::remove)
+        synchronized(supportTickets) {
+            supportTickets.removeIf { it.email.equals(removedAccount.email, ignoreCase = true) }
+        }
+        uploadedFilesById.entries.removeIf { entry ->
+            val match = entry.value.tenantId == tenantId
+            if (match) quarantineFileStore?.deleteFile(tenantId, entry.key)
+            match
+        }
+        quarantineFileStore?.deleteTenantDir(tenantId)
         tenantSyncData.remove(tenantId)
         encryptedBackupsByTenant.remove(tenantId)
         seenSyncOps.keys.removeIf { it.startsWith("$tenantId:") }
+        persistState()
+        return true
+    }
+
+    @Suppress("CyclomaticComplexMethod")
+    fun runRetentionCleanup(nowUtc: Long = System.currentTimeMillis()): Int {
+        var purged = 0
+        val thirtyDaysMs = 30L * 24L * 60L * 60L * 1000L
+        val ninetyDaysMs = 90L * 24L * 60L * 60L * 1000L
+        val nowSec = nowUtc / 1000L
+
+        // 1. Expired session tokens
+        validTokens.entries.removeIf { entry ->
+            val expiry = entry.value.substringAfter('|', "0").toLongOrNull() ?: 0L
+            val expired = expiry <= nowUtc
+            if (expired) purged++
+            expired
+        }
+
+        // 2. Expired revoked admin nonces
+        revokedAdminNonceExpiries.entries.removeIf { entry ->
+            val expired = entry.value <= nowSec
+            if (expired) {
+                revokedAdminNonces.remove(entry.key)
+                purged++
+            }
+            expired
+        }
+
+        // 3. Expired or revoked public links older than 30 days
+        val expiredLinkIds = publicLinksById.values.filter { link ->
+            val expiredOld = link.expiresAtUtc != null && nowUtc - link.expiresAtUtc > thirtyDaysMs
+            val revokedOld = link.revoked && link.revokedAtUtc != null && nowUtc - link.revokedAtUtc!! > thirtyDaysMs
+            expiredOld || revokedOld
+        }.map { it.id }.toSet()
+        if (expiredLinkIds.isNotEmpty()) {
+            publicLinksById.entries.removeIf { entry ->
+                val drop = entry.key in expiredLinkIds
+                if (drop) {
+                    publicLinksByHash.remove(entry.value.tokenHash)
+                    purged++
+                }
+                drop
+            }
+        }
+
+        // 4. Web submissions & chat messages older than 90 days for completed/cancelled commissions
+        webSubmissionsByTenant.values.forEach { list ->
+            val expiredSubs = list.filter { sub ->
+                (sub.status == "COMPLETED" || sub.status == "CANCELLED") &&
+                    sub.createdAtUtc > 0L && nowUtc - sub.createdAtUtc > ninetyDaysMs
+            }
+            expiredSubs.forEach { sub ->
+                list.remove(sub)
+                if (sub.trackingTokenHash.isNotBlank()) webSubmissionsByTrackHash.remove(sub.trackingTokenHash)
+                webChatBySubmission.remove(sub.submissionId)
+                purged++
+            }
+        }
+
+        // 5. Uploaded quarantine files past retention_expires_at_utc (30 days)
+        uploadedFilesById.entries.removeIf { entry ->
+            val rec = entry.value
+            val expired = rec.retentionExpiresAtUtc <= nowUtc
+            if (expired) {
+                quarantineFileStore?.deleteFile(rec.tenantId, rec.id)
+                accountsByTenant[rec.tenantId]?.let { acc ->
+                    acc.storageUsedBytes = (acc.storageUsedBytes - rec.sizeBytes).coerceAtLeast(0L)
+                }
+                purged++
+            }
+            expired
+        }
+
+        // 6. Support tickets (resolved > 30 days, open > 90 days)
+        synchronized(supportTickets) {
+            supportTickets.removeIf { t ->
+                val age = nowUtc - t.createdAtUtc
+                val drop = (t.status == "RESOLVED" && age > thirtyDaysMs) || age > ninetyDaysMs
+                if (drop) purged++
+                drop
+            }
+        }
+
+        // 7. Anonymous crash reports older than 30 days
+        synchronized(crashReports) {
+            crashReports.removeIf { c ->
+                val drop = nowUtc - c.receivedAtUtc > thirtyDaysMs
+                if (drop) purged++
+                drop
+            }
+        }
+
+        if (purged > 0) persistState()
+        return purged
+    }
+
+    fun recordUploadedFile(
+        tenantId: String,
+        linkId: String,
+        accepted: UploadValidationResult.Accepted,
+        rawBytes: ByteArray,
+        retentionMs: Long = 30L * 24L * 60L * 60L * 1000L,
+    ): StoredUploadRecord {
+        quarantineFileStore?.writeEncrypted(tenantId, accepted.uploadId, rawBytes)
+        val now = System.currentTimeMillis()
+        val rec = StoredUploadRecord(
+            id = accepted.uploadId,
+            tenantId = tenantId,
+            linkId = linkId,
+            objectKey = accepted.objectKey,
+            sanitizedFilename = accepted.sanitizedFilename,
+            verifiedFormat = accepted.verifiedFormat.name,
+            sha256Hex = accepted.sha256Hex,
+            scanStatus = accepted.scanStatus.name,
+            sizeBytes = accepted.sizeBytes.toLong(),
+            uploadedAtUtc = now,
+            retentionExpiresAtUtc = now + retentionMs,
+        )
+        uploadedFilesById[rec.id] = rec
+        recordStorageBytes(tenantId, rec.sizeBytes)
+        return rec
+    }
+
+    fun listUploadsForTenant(tenantId: String): List<StoredUploadRecord> =
+        uploadedFilesById.values.filter { it.tenantId == tenantId }.sortedByDescending { it.uploadedAtUtc }
+
+    fun getUploadForTenant(tenantId: String, uploadId: String): StoredUploadRecord? =
+        uploadedFilesById[uploadId]?.takeIf { it.tenantId == tenantId }
+
+    fun readCleanUploadBytes(tenantId: String, uploadId: String): ByteArray? {
+        val rec = getUploadForTenant(tenantId, uploadId) ?: return null
+        if (rec.scanStatus != MalwareScanStatus.CLEAN.name) return null
+        return quarantineFileStore?.readDecrypted(tenantId, uploadId)
+    }
+
+    fun deleteUploadForTenant(tenantId: String, uploadId: String): Boolean {
+        val rec = getUploadForTenant(tenantId, uploadId) ?: return false
+        uploadedFilesById.remove(uploadId)
+        quarantineFileStore?.deleteFile(tenantId, uploadId)
+        accountsByTenant[tenantId]?.let { acc ->
+            acc.storageUsedBytes = (acc.storageUsedBytes - rec.sizeBytes).coerceAtLeast(0L)
+        }
         persistState()
         return true
     }
@@ -562,6 +810,7 @@ class TenantIsolatedStore(
             ),
             maxRequests = req.maxRequests.coerceIn(1, limits.maxCommissionsPerLink),
             expiresAtUtc = req.expiresAtUtc,
+            createdAtUtc = System.currentTimeMillis(),
         )
         publicLinksByHash[hash] = stored
         publicLinksById[linkId] = stored
@@ -580,6 +829,7 @@ class TenantIsolatedStore(
         val link = publicLinksById[linkId] ?: return false
         if (link.tenantId != tenantId) return false // Strict tenant isolation (prevents BOLA/IDOR)
         link.revoked = true
+        link.revokedAtUtc = System.currentTimeMillis()
         persistState()
         return true
     }
@@ -591,6 +841,8 @@ fun Application.configureMintaraBackend(
     emailOtpSender: EmailOtpSender? = config.smtpConfig?.let { SmtpEmailOtpSender(it) },
     transactionalMailer: TransactionalEmailSender? = (emailOtpSender as? TransactionalEmailSender)
         ?: config.smtpConfig?.let { SmtpEmailOtpSender(it) },
+    malwareScanner: MalwareScannerHook = config.clamAvHost?.let { ClamAvMalwareScannerHook(it, config.clamAvPort) }
+        ?: DefaultUnconfiguredScannerHook,
 ) {
     install(ContentNegotiation) {
         json(Json { ignoreUnknownKeys = true; encodeDefaults = true })
@@ -666,7 +918,7 @@ fun Application.configureMintaraBackend(
         registerCommissionTrackingRoutes(store)
         registerAdminDashboardRoutes(store, config, twoFactorManager)
         registerSyncRoutes(store)
-        registerPublicLinkRoutes(store, config, transactionalMailer, publicRateLimiter)
+        registerPublicLinkRoutes(store, config, transactionalMailer, publicRateLimiter, malwareScanner)
         registerWebhookRoutes(webhookVerifier)
     }
 }
@@ -722,6 +974,7 @@ private fun io.ktor.server.routing.Route.registerPublicLinkRoutes(
     config: BackendConfig,
     mailer: TransactionalEmailSender?,
     publicRateLimiter: RequestRateLimiter,
+    malwareScanner: MalwareScannerHook,
 ) {
     post("/api/v1/public-links") {
         val tenantId = store.resolveTenant(call.request.header("Authorization"))
@@ -744,18 +997,19 @@ private fun io.ktor.server.routing.Route.registerPublicLinkRoutes(
     get("/public/r/{token}") { respondPublicLinkViewOrHtml(call, store) }
     get("/api/public/r/{token}") { respondPublicLinkViewOrHtml(call, store) }
     post("/public/r/{token}/submit") {
-        if (!publicRateLimiter.allow("submit:${call.request.local.remoteHost}")) {
+        if (!publicRateLimiter.allow("submit:${extractClientIp(call)}")) {
             return@post call.respond(HttpStatusCode.TooManyRequests, mapOf("error" to "Too many requests"))
         }
         handlePublicSubmission(call, store, config, mailer)
     }
     post("/api/public/r/{token}/submit") {
-        if (!publicRateLimiter.allow("submit:${call.request.local.remoteHost}")) {
+        if (!publicRateLimiter.allow("submit:${extractClientIp(call)}")) {
             return@post call.respond(HttpStatusCode.TooManyRequests, mapOf("error" to "Too many requests"))
         }
         handlePublicSubmission(call, store, config, mailer)
     }
-    registerPublicUploadRoute(store, config, publicRateLimiter)
+    registerPublicUploadRoute(store, config, publicRateLimiter, malwareScanner)
+    registerAuthenticatedUploadRoutes(store)
 }
 
 private suspend fun respondPublicLinkViewOrHtml(call: ApplicationCall, store: TenantIsolatedStore) {
@@ -840,6 +1094,7 @@ private fun io.ktor.server.routing.Route.registerPublicUploadRoute(
     store: TenantIsolatedStore,
     config: BackendConfig,
     publicRateLimiter: RequestRateLimiter,
+    malwareScanner: MalwareScannerHook,
 ) {
     post("/public/r/{token}/upload") {
         if (!publicRateLimiter.allow("upload:${extractClientIp(call)}")) {
@@ -858,8 +1113,20 @@ private fun io.ktor.server.routing.Route.registerPublicUploadRoute(
             return@post call.respond(HttpStatusCode.PayloadTooLarge, mapOf("error" to "Tenant storage quota exceeded"))
         }
         val maxUploadBytes = limits.maxUploadFileBytes.coerceAtMost(config.limits.maxUploadFileBytes)
-        when (val result = UploadSecurityValidator.validate(filename, bytes, maxUploadBytes)) {
+        when (
+            val result = UploadSecurityValidator.validate(
+                originalFilename = filename,
+                bytes = bytes,
+                maxSizeBytes = maxUploadBytes,
+                scannerHook = malwareScanner,
+                allowUnscannedQuarantine = config.allowUnscannedQuarantine,
+            )
+        ) {
             is UploadValidationResult.Rejected -> call.respond(HttpStatusCode.BadRequest, mapOf("error" to result.reason))
+            is UploadValidationResult.ScannerUnavailable -> call.respond(
+                HttpStatusCode.ServiceUnavailable,
+                mapOf("error" to result.reason),
+            )
             is UploadValidationResult.Accepted -> {
                 val isImage = result.verifiedFormat == AllowedUploadFormat.PNG ||
                     result.verifiedFormat == AllowedUploadFormat.JPEG
@@ -869,18 +1136,53 @@ private fun io.ktor.server.routing.Route.registerPublicUploadRoute(
                         mapOf("error" to "Image uploads in commissions require a Pro or Self-Hosted plan."),
                     )
                 }
-                store.recordStorageBytes(link.tenantId, bytes.size.toLong())
+                val saved = store.recordUploadedFile(link.tenantId, link.id, result, bytes)
                 call.respond(
                     HttpStatusCode.Created,
                     mapOf(
-                        "objectKey" to result.objectKey,
-                        "verifiedFormat" to result.verifiedFormat.name,
-                        "scanStatus" to result.scanStatus.name,
-                        "sha256" to result.sha256Hex,
+                        "uploadId" to saved.id,
+                        "objectKey" to saved.objectKey,
+                        "verifiedFormat" to saved.verifiedFormat,
+                        "scanStatus" to saved.scanStatus,
+                        "sha256" to saved.sha256Hex,
                     ),
                 )
             }
         }
+    }
+}
+
+private fun io.ktor.server.routing.Route.registerAuthenticatedUploadRoutes(store: TenantIsolatedStore) {
+    get("/api/v1/uploads") {
+        val tenantId = store.resolveTenant(call.request.header("Authorization"))
+            ?: return@get call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "Authentication required"))
+        call.respond(HttpStatusCode.OK, store.listUploadsForTenant(tenantId))
+    }
+    get("/api/v1/uploads/{uploadId}") {
+        val tenantId = store.resolveTenant(call.request.header("Authorization"))
+            ?: return@get call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "Authentication required"))
+        val uploadId = call.parameters["uploadId"].orEmpty()
+        val rec = store.getUploadForTenant(tenantId, uploadId)
+            ?: return@get call.respond(HttpStatusCode.NotFound, mapOf("error" to "Upload not found"))
+        if (rec.scanStatus != MalwareScanStatus.CLEAN.name) {
+            return@get call.respond(
+                HttpStatusCode.Forbidden,
+                mapOf("error" to "Upload is held in quarantine (${rec.scanStatus}) and cannot be downloaded."),
+            )
+        }
+        val raw = store.readCleanUploadBytes(tenantId, uploadId)
+            ?: return@get call.respond(HttpStatusCode.NotFound, mapOf("error" to "Upload payload unavailable"))
+        call.response.header("Content-Disposition", "attachment; filename=\"${rec.sanitizedFilename}\"")
+        call.respond(HttpStatusCode.OK, raw)
+    }
+    delete("/api/v1/uploads/{uploadId}") {
+        val tenantId = store.resolveTenant(call.request.header("Authorization"))
+            ?: return@delete call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "Authentication required"))
+        val uploadId = call.parameters["uploadId"].orEmpty()
+        if (!store.deleteUploadForTenant(tenantId, uploadId)) {
+            return@delete call.respond(HttpStatusCode.NotFound, mapOf("error" to "Upload not found"))
+        }
+        call.respond(HttpStatusCode.NoContent)
     }
 }
 
@@ -913,7 +1215,34 @@ fun main(args: Array<String>) {
         return
     }
     val config = BackendConfig.fromEnvironment()
-    val persistentStore = TenantIsolatedStore(StoreDiskCodec.defaultPersistenceFile())
+    val env = System.getenv()
+    val legacyFile = StoreDiskCodec.defaultPersistenceFile(env)
+    val persistenceBackend: StatePersistenceBackend? = when (val db = config.databaseProvider) {
+        is DatabaseProviderConfig.Postgres -> PostgresStatePersistenceBackend(
+            pgConfig = db,
+            env = env,
+            legacyFile = legacyFile,
+        )
+        else -> legacyFile?.let { EncryptedFileStateBackend(it, env) }
+    }
+    val uploadsBaseDir = config.uploadsDir?.let(::File)
+        ?: File("/var/lib/mintara/uploads").takeIf { it.isDirectory && it.canWrite() }
+    val quarantineStore = uploadsBaseDir?.let { dir ->
+        QuarantineFileStore(dir, StoreDiskCodec.requireKey(env))
+    }
+    val persistentStore = TenantIsolatedStore(
+        persistenceBackend = persistenceBackend,
+        quarantineFileStore = quarantineStore,
+    )
+    val retentionScheduler = Executors.newSingleThreadScheduledExecutor { r ->
+        Thread(r, "mintara-retention-cleanup").apply { isDaemon = true }
+    }
+    retentionScheduler.scheduleAtFixedRate(
+        { runCatching { persistentStore.runRetentionCleanup() } },
+        1L,
+        1L,
+        TimeUnit.HOURS,
+    )
     embeddedServer(Netty, port = config.port) {
         configureMintaraBackend(config = config, store = persistentStore)
     }.start(wait = true)

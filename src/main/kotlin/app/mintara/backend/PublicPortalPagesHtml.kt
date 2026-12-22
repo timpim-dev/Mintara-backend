@@ -93,92 +93,84 @@ internal object PublicPortalPagesHtml {
 
     fun renderPrivacyPolicy(): String = shell(
         title = "Mintara Privacy Policy",
-        badge = "Effective December 21, 2026",
-        subtitle = "How Mintara handles your information, keeps financial data local, and puts you in complete control.",
+        badge = "Effective December 22, 2026",
+        subtitle = "Accurate technical disclosure of what Mintara stores locally, encrypts " +
+            "client-side, processes on the server, and shares with infrastructure providers.",
         activePath = "/privacy",
         bodyHtml = """
 <div class="bento-row">
-  <div class="bento blue"><b>Local-First Ledger</b><span>Accounts, transactions, budgets, 3D prints, trades, and debts stay on your device.</span></div>
-  <div class="bento plum"><b>Zero Ads &amp; Trackers</b><span>No ad SDKs, no behavioral profiling, and no data brokers.</span></div>
-  <div class="bento rust"><b>Opt-In Telemetry Only</b><span>Anonymous crash reports are strictly OFF by default.</span></div>
+  <div class="bento blue"><b>Local-First Ledger</b><span>Accounts, transactions, budgets, 3D prints, trades, and debts stay on your device by default.</span></div>
+  <div class="bento plum"><b>Zero Ad SDKs</b><span>No advertising SDKs, no behavioral profiling, and no data brokers.</span></div>
+  <div class="bento rust"><b>Opt-In Crash Reports</b><span>Anonymous crash telemetry is OFF by default and only active if you opt in.</span></div>
 </div>
 
 <div class="card">
   <h2>Quick Navigation</h2>
   <div class="toc">
     <a href="#s1">1. Overview</a>
-    <a href="#s2">2. Information We Collect</a>
-    <a href="#s3">3. How We Use Data</a>
-    <a href="#s4">4. Privacy Controls &amp; Deletion</a>
-    <a href="#s5">5. Security &amp; Retention</a>
-    <a href="#s6">6. EU / UK &amp; Regional Rights</a>
-    <a href="#s7">7. Contact Us</a>
+    <a href="#s2">2. Information Processed</a>
+    <a href="#s3">3. Encryption Model</a>
+    <a href="#s4">4. Third Parties &amp; IP Addresses</a>
+    <a href="#s5">5. Retention, Export &amp; Deletion</a>
+    <a href="#s6">6. EU / UK Rights &amp; Contact</a>
   </div>
 </div>
 
 <div class="card" id="s1">
   <h2>1. Overview &amp; Scope</h2>
-  <p>Mintara ("we", "our", or "the app") is a privacy-first personal finance, 3D print costing, trade evaluation, and commission management application created by <strong>7_starred_wix</strong>.</p>
-  <p>By default, Mintara operates <strong>100% offline on your device</strong>. You do not need an account to track your accounts, budgets, recurring schedules, 3D prints, trade estimates, or owed balances. This Privacy Policy explains what limited information is processed if you choose to connect to Mintara Cloud or a self-hosted Mintara backend, or if you opt into anonymous crash reporting.</p>
+  <p>Mintara is a local-first personal finance, 3D print costing, trade evaluation, and commission management app developed by <strong>7_starred_wix</strong>.</p>
+  <p>By default, Mintara operates <strong>100% offline on your device</strong>. Creating a Mintara Cloud or self-hosted account is optional. This policy describes exactly what data is processed when you use optional cloud features, public commission links, or opt-in crash reports.</p>
 </div>
 
 <div class="card" id="s2">
-  <h2>2. Information We Collect</h2>
+  <h2>2. Information We Process</h2>
   <table>
-    <thead><tr><th>Category</th><th>When Collected</th><th>What Is Stored</th></tr></thead>
+    <thead><tr><th>Category</th><th>When Collected</th><th>What Is Stored &amp; How</th></tr></thead>
     <tbody>
-      <tr><td><strong>Local &amp; E2EE Cloud Backup</strong></td><td>Offline or signed in</td><td>Stored locally in SQLite. If you sign in, your workspace (accounts, ledger, budgets, 3D prints, trades, debts, commissions) is encrypted <strong>client-side</strong> with AES-256-CBC + HMAC-SHA256 before upload — zero-knowledge to the server.</td></tr>
-      <tr><td><strong>Optional Cloud Account</strong></td><td>Only if you register/sign in</td><td>Email address, salted PBKDF2-HMAC-SHA256 password hash, plan tier, and your 2FA preference.</td></tr>
-      <tr><td><strong>Commissions &amp; Public Links</strong></td><td>Only when you publish a link</td><td>Link title/categories, client-submitted order details, chat messages, and uploaded reference files (magic-byte validated &amp; quarantined).</td></tr>
-      <tr><td><strong>Anonymous Crash Reports</strong></td><td><strong>Off by default</strong> (opt-in only)</td><td>App version, platform, redacted error summary, and your selected <strong>coarse continent</strong> (e.g. EU, NA). No GPS, no IP, no email, no ledger data.</td></tr>
-      <tr><td><strong>Support Requests</strong></td><td>Only if you submit <a class="inline" href="/support">/support</a></td><td>Your contact email, subject, message, and optional continent so we can respond.</td></tr>
+      <tr><td><strong>Workspace Cloud Backup (E2EE)</strong></td><td>Only if signed in &amp; Sync Passphrase is set</td><td>Your workspace snapshot (accounts, ledger, budgets, 3D prints, trades, debts, commissions) is encrypted <strong>client-side</strong> using your separate Sync Passphrase (never sent to the server) via <code>PBKDF2-HMAC-SHA256</code> (100,000 iterations, random 16-byte salt) + <code>AES-256-CBC</code> + <code>HMAC-SHA256</code> (<code>e2ee-v2</code>). The server stores only ciphertext.</td></tr>
+      <tr><td><strong>Optional Cloud Account</strong></td><td>Only if you register/sign in</td><td>Email address, salted <code>PBKDF2-HMAC-SHA256</code> password hash (120,000 iterations), plan tier, coarse region, storage usage counter, and 2FA preference. No phone number or physical address is required.</td></tr>
+      <tr><td><strong>Commissions, Public Links &amp; Chat</strong></td><td>Only when you publish a link or chat</td><td>Link title/categories, client name &amp; email, order notes, budget, and web chat messages. <strong>Not client-side E2EE</strong> (the server must render public pages and relay web chat); encrypted at rest on the server with <code>AES-256-GCM</code>.</td></tr>
+      <tr><td><strong>Uploaded Reference Files</strong></td><td>Only on links with uploads enabled</td><td>Magic-byte and structural validation (PNG, JPEG, PDF, STL, bounded 3MF, OBJ) plus ClamAV scanning when configured. If scanning is unavailable, uploads are rejected by default (HTTP 503) or held quarantined without download access. Stored encrypted at rest (<code>AES-256-GCM</code>) outside webroot and auto-deleted after 30 days.</td></tr>
+      <tr><td><strong>Anonymous Crash Reports</strong></td><td><strong>OFF by default</strong> (opt-in only)</td><td>App version, platform, redacted exception class &amp; app code frame, and your chosen coarse continent (e.g., EU, NA). No email, account ID, GPS, or financial data is included in the payload.</td></tr>
+      <tr><td><strong>Support Requests</strong></td><td>Only if you submit <a class="inline" href="/support">/support</a></td><td>Contact email, subject, message, and optional continent so the developer can respond.</td></tr>
     </tbody>
   </table>
-  <p><strong>What we never collect:</strong> Mintara does not collect precise GPS location, contacts, call logs, SMS, advertising IDs, or browsing history.</p>
+  <p><strong>Never collected:</strong> Precise GPS location, contacts, call logs, SMS, advertising IDs, or browsing history.</p>
 </div>
 
 <div class="card" id="s3">
-  <h2>3. Why &amp; How We Process Information</h2>
+  <h2>3. Encryption &amp; Recovery Limitations</h2>
   <ul>
-    <li><strong>Deliver requested cloud features:</strong> Authenticate your optional cloud session, send 2FA verification codes, host public commission request links, and deliver live commission chat messages.</li>
-    <li><strong>Protect against abuse &amp; fraud:</strong> Enforce rate limits, verify upload file signatures, and validate webhook/session HMAC signatures.</li>
-    <li><strong>Improve stability (opt-in only):</strong> If you explicitly enable Anonymous Crash Reports in Settings or Onboarding, we process redacted crash summaries and coarse continent counts to fix bugs.</li>
-    <li><strong>Respond to support &amp; privacy requests:</strong> Handle account recovery, deletion, and support tickets submitted by you.</li>
+    <li><strong>In transit:</strong> Android enforces HTTPS-only networking (<code>cleartextTrafficPermitted="false"</code>).</li>
+    <li><strong>Client-side E2EE vs. server-side encryption at rest:</strong> Only your workspace backup (<code>/api/v1/sync/encrypted-backup</code>) is end-to-end encrypted with your client-only Sync Passphrase. Account metadata, public commission links, client submissions, web chat, uploaded files, and support tickets are encrypted at rest on the server (<code>AES-256-GCM</code>) in PostgreSQL / encrypted storage.</li>
+    <li><strong>Password recovery limitation:</strong> Resetting a forgotten login password via <a class="inline" href="/account/recover">/account/recover</a> uses a 6-digit email OTP (10-minute expiry, 5-attempt lockout) and revokes all active sessions. Because your E2EE Sync Passphrase is never sent to the server, resetting your login password preserves your encrypted backups if you still know your Sync Passphrase — however, <strong>if you forget your Sync Passphrase (or legacy v1 password), the server cannot recover or decrypt your cloud backup</strong>.</li>
+    <li><strong>On-device security:</strong> Session tokens and your Sync Passphrase are stored in Android Keystore / iOS Keychain and wiped on sign-out or account deletion. Android cloud backup and device transfer exclude local databases and files.</li>
   </ul>
 </div>
 
 <div class="card" id="s4">
-  <h2>4. Your Privacy Controls, Export &amp; Account Deletion</h2>
-  <p>You can manage, export, recover, or permanently delete your data at any time:</p>
+  <h2>4. Infrastructure, IP Addresses &amp; Third-Party Processors</h2>
   <ul>
-    <li><strong>Toggle Telemetry:</strong> Disable or enable Anonymous Crash Reports anytime in <em>Settings → Anonymous Crash Reports</em> (off by default).</li>
-    <li><strong>Export Your Cloud Data:</strong> In the app under <em>Settings → Edit Account → Export Account Data (JSON)</em>, or via <code>GET /api/v1/auth/export</code>.</li>
-    <li><strong>Recover Your Account:</strong> Reset a forgotten password via email verification at <a class="inline" href="/account/recover">/account/recover</a>.</li>
-    <li><strong>Delete Your Account (In-App):</strong> Go to <em>Settings → Delete Account</em> to permanently delete your server profile, request links, submissions, and chat history.</li>
-    <li><strong>Delete Your Account (Web):</strong> Even without the app installed, you can permanently delete your cloud account at <a class="inline" href="/account/delete">/account/delete</a>.</li>
+    <li><strong>IP address processing:</strong> Mintara does not store IP addresses in user profiles, crash report records, or the database, and does not enable HTTP access logging in the application server. However, the server processes client IP addresses ephemerally in RAM for sliding-window rate limiting (entries are automatically evicted after the rate-limit window expires). In addition, reverse proxies and <strong>Cloudflare</strong> (which fronts <code>cloud-minitra.felixx.dev</code>) process client IP addresses and request metadata at the transport layer.</li>
+    <li><strong>Email / SMTP provider:</strong> Account 2FA codes, password recovery OTPs, commission tracking links, and support notifications are delivered through the server's configured SMTP provider.</li>
+    <li><strong>AI Trade Price Estimation (Pro / Self-Hosted, opt-in action):</strong> When you explicitly request an AI price estimate in Trade tools on a server configured with an AI key, only the item title, condition, and currency are sent to <strong>Google Gemini</strong> (<code>generativelanguage.googleapis.com</code>) or <strong>OpenAI</strong> (<code>api.openai.com</code>).</li>
+    <li><strong>Manual GitHub update checks:</strong> Only when you tap <em>Check for Updates</em> in About does the app contact <strong>GitHub</strong> (<code>api.github.com</code>), which receives your IP address and <code>Mintara/&lt;version&gt;</code> User-Agent.</li>
   </ul>
 </div>
 
 <div class="card" id="s5">
-  <h2>5. Security Measures &amp; Data Retention</h2>
+  <h2>5. Data Retention, Export &amp; Account Deletion</h2>
   <ul>
-    <li><strong>Encryption in transit:</strong> Android enforces HTTPS-only networking (<code>cleartextTrafficPermitted="false"</code>).</li>
-    <li><strong>Credential protection:</strong> Passwords are hashed using <code>PBKDF2WithHmacSHA256</code> with per-user random salts and verified with constant-time comparisons.</li>
-    <li><strong>On-device protection:</strong> Cloud session tokens are stored in Android Keystore / platform secure storage, and device backups/transfers exclude local databases and files.</li>
-    <li><strong>Client-side E2EE Backup:</strong> Workspace backups are encrypted on your device using a key derived from your credentials (<code>PBKDF2WithHmacSHA256</code>, 100,000 iterations) + <code>AES-256-CBC</code> + <code>HMAC-SHA256</code>. The server stores only ciphertext and cannot read your financial data.</li>
-    <li><strong>Retention:</strong> Cloud account data is retained until you delete your account. Upon deletion, your account, tokens, request links, submissions, and chat messages are removed immediately.</li>
+    <li><strong>Automatic retention cleanup:</strong> Session tokens expire after <strong>24 hours</strong>; expired/revoked public links are purged <strong>30 days</strong> after expiry/revocation; completed/cancelled web submissions and chat are purged after <strong>90 days</strong>; uploaded quarantine files are auto-deleted after <strong>30 days</strong>; resolved support tickets are purged after <strong>30 days</strong> (open after <strong>90 days</strong>); anonymous crash reports are purged after <strong>30 days</strong>.</li>
+    <li><strong>Data export (JSON file):</strong> Export all local offline workspace data anytime in <em>Settings → Privacy &amp; Data → Export Local Data (JSON)</em>, or export all server-side account data (including your encrypted backup envelope, links, submissions, chat, uploads metadata, and support tickets, excluding password/token hashes) via <em>Settings → Edit Account → Export Account Data (JSON File)</em> or <code>GET /api/v1/auth/export</code>.</li>
+    <li><strong>Account deletion:</strong> Delete your cloud account in-app (<em>Settings → Delete Account</em>) or on the web (<a class="inline" href="/account/delete">/account/delete</a>). Deletion immediately removes your account, active tokens, pending 2FA challenges, public links, submissions, web chat, uploaded quarantine files, encrypted cloud backup, and matching support tickets from live storage. Note that emails already delivered to inboxes and operator-managed offline PostgreSQL backup snapshots (until rotated) are outside live deletion.</li>
   </ul>
 </div>
 
 <div class="card" id="s6">
-  <h2>6. European (EEA / UK) &amp; Regional Privacy Rights</h2>
-  <p>If EU/UK GDPR or similar regional privacy laws apply to you, you have the right to access, rectify, export (data portability), restrict, or erase your personal data, and to withdraw consent for optional diagnostics at any time. Mintara processes optional cloud account data strictly to perform the service you requested, and processes anonymous crash telemetry strictly on the basis of your explicit opt-in consent.</p>
-</div>
-
-<div class="card" id="s7">
-  <h2>7. Children's Privacy &amp; Contact</h2>
-  <p>Mintara is not directed to children under 13 (or the minimum digital consent age in your jurisdiction), and we do not knowingly collect personal data from children.</p>
-  <p>For privacy questions, data requests, or security reports, contact the developer (<strong>7_starred_wix</strong>) anytime via the <a class="inline" href="/support">Mintara Support Portal</a>.</p>
+  <h2>6. EU / UK Privacy Rights &amp; Contact</h2>
+  <p>Under GDPR and equivalent laws, you have the right to access, rectify, export, restrict, or erase your personal data and withdraw opt-in consent for crash reporting at any time. Mintara is not directed to children under 13 (or local digital consent age).</p>
+  <p>Contact the developer (<strong>7_starred_wix</strong>) via the <a class="inline" href="/support">Mintara Support Portal</a>.</p>
 </div>
         """.trimIndent(),
     )
@@ -221,8 +213,10 @@ async function del(){
   <button onclick="reqCode()">Send Recovery Code</button>
   <div id="step2" style="display:none;margin-top:18px;padding-top:16px;border-top:1px solid #2c3324">
     <h2>Step 2 — Verify Code &amp; Set New Password</h2>
+    <p style="color:#ffd8a8"><strong>Important E2EE Notice:</strong> Resetting your login password revokes all active sessions. Your encrypted cloud backup uses your separate client-only <strong>E2EE Sync Passphrase</strong>, which the server cannot recover. If you use a legacy backup encrypted with your old password, resetting your password will make that old backup undecryptable unless you remember the previous password.</p>
     <label for="c">6-Digit Email Code</label><input id="c" inputmode="numeric" placeholder="123456"/>
     <label for="np">New Password (8+ characters)</label><input id="np" type="password" autocomplete="new-password"/>
+    <label style="display:flex;align-items:center;gap:10px;margin-top:12px;color:#eef2e5"><input id="ack" type="checkbox" style="width:20px;min-height:20px"/> I understand the server cannot recover a forgotten E2EE Sync Passphrase.</label>
     <button onclick="confirmRec()">Reset Password</button>
   </div>
   <div class="msg" id="m"></div>
@@ -233,10 +227,11 @@ async function reqCode(){
   m.className='msg'; m.textContent='Sending code...';
   const r=await fetch('/api/v1/auth/recover/request',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:e.value})});
   const d=await r.json().catch(()=>({}));
-  if(d.challengeId){cid=d.challengeId;step2.style.display='block';m.textContent=d.message||'Code sent to your email.';}
+  if(d.challengeId){cid=d.challengeId;step2.style.display='block';m.textContent=d.message||'If that account exists, a code was sent to your email.';}
   else{if(!r.ok)m.className='msg err';m.textContent=d.message||d.error||('HTTP '+r.status);}
 }
 async function confirmRec(){
+  if(!ack.checked){m.className='msg err';m.textContent='Please confirm the E2EE recovery notice first.';return;}
   m.className='msg';
   const r=await fetch('/api/v1/auth/recover/confirm',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({challengeId:cid,code:c.value,newPassword:np.value})});
   const d=await r.json().catch(()=>({}));
