@@ -295,5 +295,13 @@ class SecurityAuditRemediationTest {
             setBody(Json.encodeToString(PublicClientChatPostRequest("Hello again")))
         }
         assertEquals(HttpStatusCode.Forbidden, afterBlock.status)
+
+        // 4. Maker deletes web commission -> submission, tracking link, and chat are removed permanently
+        val delResp = client.delete("/api/v1/commissions/web-${sub.submissionId}") {
+            header(HttpHeaders.Authorization, "Bearer ${session.accessToken}")
+        }
+        assertEquals(HttpStatusCode.OK, delResp.status)
+        assertEquals(null, store.findSubmissionForTenant(session.tenantId, "web-${sub.submissionId}"))
+        assertEquals(null, store.buildTrackState(trackToken))
     }
 }

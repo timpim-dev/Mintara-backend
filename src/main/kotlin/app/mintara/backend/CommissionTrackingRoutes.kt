@@ -9,6 +9,7 @@ import io.ktor.server.response.header
 import io.ktor.server.response.respond
 import io.ktor.server.response.respondText
 import io.ktor.server.routing.Route
+import io.ktor.server.routing.delete
 import io.ktor.server.routing.get
 import io.ktor.server.routing.patch
 import io.ktor.server.routing.post
@@ -200,6 +201,19 @@ internal fun TenantIsolatedStore.findSubmissionForTenant(tenantId: String, rawCo
     return webSubmissionsByTenant[tenantId]?.firstOrNull { it.submissionId == cleanId }
 }
 
+internal fun TenantIsolatedStore.deleteSubmissionForTenant(tenantId: String, rawCommissionId: String): Boolean {
+    val cleanId = rawCommissionId.removePrefix("web-")
+    val list = webSubmissionsByTenant[tenantId] ?: return false
+    val target = list.firstOrNull { it.submissionId == cleanId } ?: return false
+    list.remove(target)
+    if (target.trackingTokenHash.isNotBlank()) {
+        webSubmissionsByTrackHash.remove(target.trackingTokenHash)
+    }
+    webChatBySubmission.remove(target.submissionId)
+    persistState()
+    return true
+}
+
 internal fun TenantIsolatedStore.appendSyncedWebChatMessage(
     submission: StoredWebSubmission,
     senderRole: String,
@@ -326,6 +340,14 @@ internal fun Route.registerCommissionTrackingRoutes(store: TenantIsolatedStore) 
         req.quotedPriceMinor?.let { sub.quotedPriceMinor = it }
         store.persistState()
         call.respond(HttpStatusCode.OK, sub)
+    }
+
+    delete("/api/v1/commissions/{commissionId}") {
+        val tenantId = store.resolveTenant(call.request.header("Authorization"))
+            ?: return@delete call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "Authentication required"))
+        val commissionId = call.parameters["commissionId"].orEmpty()
+        val deleted = store.deleteSubmissionForTenant(tenantId, commissionId)
+        call.respond(HttpStatusCode.OK, mapOf("status" to if (deleted) "deleted" else "not_found"))
     }
 
     registerCommissionModerationRoutes(store)

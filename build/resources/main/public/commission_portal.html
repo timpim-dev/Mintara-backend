@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"/>
+<title>{{PAGE_TITLE}} • Mintara Commissions</title>
+<style>
+  :root{
+    --bg:#131510;--surf:#1b1e16;--surf2:#252a1f;--txt:#eef2e5;--mut:#a1ab94;
+    --lime:#a8d56b;--lime-bg:#235205;--lime-fg:#d9f7a3;
+    --plum-bg:#5d1384;--plum-fg:#f7d8ff;--rust-bg:#8b3100;--rust-fg:#ffede4;
+    --err:#ffb4ab;--rad:28px;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  body{margin:0;min-height:100dvh;background:var(--bg);color:var(--txt);font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;line-height:1.45;overflow-x:hidden}
+  .ambient{position:fixed;inset:0;pointer-events:none;z-index:0;overflow:hidden}
+  .blob{position:absolute;border-radius:42% 58% 49% 51%/46% 42% 58% 54%;background:var(--lime);opacity:.05;animation:spin 68s linear infinite}
+  .b1{width:340px;height:340px;top:-90px;right:-80px}
+  .b2{width:280px;height:280px;bottom:-70px;left:-70px;background:#c58af9;opacity:.04;animation-direction:reverse;animation-duration:86s}
+  @keyframes spin{from{transform:rotate(0)}to{transform:rotate(360deg)}}
+  .shell{position:relative;z-index:1;max-width:560px;margin:0 auto;padding:max(16px,env(safe-area-inset-top)) 14px max(32px,env(safe-area-inset-bottom))}
+  .brand{display:inline-flex;align-items:center;gap:10px;background:var(--surf);padding:8px 16px;border-radius:999px;font-weight:800;font-size:14px;margin-bottom:14px}
+  .dot{width:11px;height:11px;border-radius:50%;background:var(--lime)}
+  .hero{background:var(--plum-bg);color:var(--plum-fg);border-radius:var(--rad);padding:22px 20px;margin-bottom:14px}
+  .hero.errhero{background:var(--rust-bg);color:var(--rust-fg)}
+  .badge{display:inline-block;padding:5px 12px;border-radius:999px;font-size:12px;font-weight:700;background:rgba(255,255,255,.14);margin-bottom:10px}
+  .hero h1{margin:0 0 6px;font-size:clamp(24px,6vw,32px);font-weight:900;letter-spacing:-.4px;line-height:1.15}
+  .hero p{margin:0;font-size:14px;opacity:.9}
+  .card{background:var(--surf);border-radius:var(--rad);padding:20px 18px;margin-bottom:14px}
+  .chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px}
+  .chip{padding:9px 14px;border-radius:999px;background:var(--surf2);color:var(--txt);border:1.5px solid #343b2b;font-size:13px;font-weight:700;cursor:pointer}
+  .chip.sel{background:var(--lime-bg);color:var(--lime-fg);border-color:var(--lime)}
+  .field{display:flex;flex-direction:column;gap:6px;margin-bottom:14px}
+  .field label{font-size:13px;font-weight:700;color:var(--mut)}
+  input,textarea,select{width:100%;font:inherit;font-size:16px;border-radius:18px;border:1.5px solid #323929;background:var(--surf2);color:var(--txt);padding:13px 15px;outline:none}
+  input:focus,textarea:focus{border-color:var(--lime)}
+  textarea{min-height:104px;resize:vertical}
+  .row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  @media(max-width:430px){.row2{grid-template-columns:1fr}}
+  .chk{display:flex;gap:10px;align-items:flex-start;background:var(--surf2);padding:12px 14px;border-radius:18px;font-size:12.5px;color:var(--mut);margin-bottom:14px;cursor:pointer}
+  .chk input{width:20px;height:20px;margin:2px 0 0;flex-shrink:0;accent-color:var(--lime)}
+  .cta{width:100%;min-height:54px;border:none;border-radius:999px;background:var(--lime);color:#142105;font:inherit;font-size:16px;font-weight:800;cursor:pointer}
+  .cta:disabled{opacity:.55;cursor:wait}
+  .err{color:var(--err);font-size:13.5px;margin-bottom:10px;font-weight:600}
+  .hidden{display:none!important}
+  .okcard{background:var(--lime-bg);color:var(--lime-fg);border-radius:var(--rad);padding:24px 20px;text-align:center}
+  .okcard h2{margin:6px 0 8px;font-size:24px;font-weight:900}
+  .foot{text-align:center;font-size:12px;color:var(--mut);padding-top:6px}
+</style>
+</head>
+<body>
+<div class="ambient"><div class="blob b1"></div><div class="blob b2"></div></div>
+<div class="shell">
+  <div class="brand"><span class="dot"></span>Mintara Commissions</div>
+
+  <div id="invalidState" class="{{INVALID_CLASS}}">
+    <div class="hero errhero">
+      <div class="badge">Link Unavailable</div>
+      <h1>This commission link isn’t active</h1>
+      <p>The link may have expired, reached its request limit, or been closed by the creator.</p>
+    </div>
+    <div class="card">
+      <p style="margin:0;color:var(--mut);font-size:14px">
+        Ask the creator for a fresh Mintara request link, or check that the full URL was copied without missing characters.
+      </p>
+    </div>
+  </div>
+
+  <div id="activeState" class="{{ACTIVE_CLASS}}">
+    <div class="hero">
+      <div class="badge">Open for Requests</div>
+      <h1>{{LINK_TITLE}}</h1>
+      <p>{{PRIVACY_NOTICE}}</p>
+    </div>
+
+    <div id="formCard" class="card">
+      <div class="field">
+        <label>Commission Category / Material</label>
+        <div id="matChips" class="chips"></div>
+      </div>
+      <div class="row2">
+        <div class="field"><label>Your Name *</label><input id="cName" placeholder="Alex" autocomplete="name"/></div>
+        <div class="field"><label>Your Email (Tracking &amp; Chat) *</label><input id="cContact" type="email" placeholder="alex@example.com" autocomplete="email"/></div>
+      </div>
+      <div class="field"><label>What would you like commissioned? *</label><input id="cItem" placeholder="e.g. Custom 3D printed prop / Character art"/></div>
+      <div class="row2">
+        <div class="field"><label>Estimated Budget</label><input id="cBudget" type="number" min="1" step="1" placeholder="100"/></div>
+        <div class="field"><label>Currency</label>
+          <select id="cCurr"><option value="USD">USD ($)</option><option value="EUR">EUR (€)</option><option value="GBP">GBP (£)</option></select>
+        </div>
+      </div>
+      <div class="field"><label>Details &amp; First Message to Creator</label>
+        <textarea id="cNotes" placeholder="Share dimensions, colors, references, or deadline…"></textarea>
+      </div>
+      <label class="chk">
+        <input id="cPriv" type="checkbox"/>
+        <span>{{NON_BINDING_NOTICE}} I agree to share these details with the creator for quote review.</span>
+      </label>
+      <div id="fErr" class="err"></div>
+      <button id="subBtn" class="cta" onclick="submitRequest()">Send Commission Request</button>
+    </div>
+
+    <div id="doneCard" class="okcard hidden">
+      <div class="badge">Request Sent</div>
+      <h2>Tracking Link Sent!</h2>
+      <p id="doneMsg" style="margin:0 0 14px;font-size:14.5px;opacity:.94"></p>
+      <a id="trackBtn" href="#" class="cta" style="display:inline-flex;align-items:center;justify-content:center;text-decoration:none;margin-bottom:12px">Open Order &amp; Live Chat</a>
+      <div style="background:rgba(0,0,0,.22);border-radius:16px;padding:10px 14px;font-size:12.5px">
+        Reference ID: <b id="refId"></b>
+      </div>
+    </div>
+  </div>
+
+  <div class="foot">Powered by Mintara • Privacy-first creator commissions</div>
+</div>
+<script>
+const TOKEN = {{RAW_TOKEN_JSON}};
+const MATERIALS = {{MATERIALS_JSON}};
+let selectedMat = MATERIALS[0] || 'Custom';
+function renderChips(){
+  const box = document.getElementById('matChips');
+  if(!box) return;
+  box.innerHTML = MATERIALS.map(m =>
+    '<button type="button" class="chip '+(m===selectedMat?'sel':'')+'" onclick="pickMat('+JSON.stringify(m).replace(/"/g,'&quot;')+')">'+
+    m.replace(/</g,'&lt;')+'</button>'
+  ).join('');
+}
+function pickMat(m){ selectedMat = m; renderChips(); }
+renderChips();
+
+async function submitRequest(){
+  const err = document.getElementById('fErr');
+  err.textContent = '';
+  const customerName = document.getElementById('cName').value.trim();
+  const customerContact = document.getElementById('cContact').value.trim();
+  const requestedItem = document.getElementById('cItem').value.trim();
+  const budgetVal = Number(document.getElementById('cBudget').value || '0');
+  const currencyCode = document.getElementById('cCurr').value;
+  const notes = document.getElementById('cNotes').value.trim();
+  const privacyAccepted = document.getElementById('cPriv').checked;
+  if(!customerName || !customerContact || !requestedItem){
+    err.textContent = 'Please fill in your name, email address, and requested item.';
+    return;
+  }
+  if(!customerContact.includes('@') || !customerContact.split('@')[1].includes('.')){
+    err.textContent = 'Enter a valid email address so we can send your order tracking & chat link.';
+    return;
+  }
+  if(!privacyAccepted){
+    err.textContent = 'Please check the quote & privacy agreement box.';
+    return;
+  }
+  const btn = document.getElementById('subBtn');
+  btn.disabled = true; btn.textContent = 'Sending…';
+  try{
+    const basePath = location.pathname.startsWith('/api/') ? '/api/public/r/' : '/public/r/';
+    const r = await fetch(basePath + encodeURIComponent(TOKEN) + '/submit', {
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({
+        customerName,
+        customerContact,
+        requestedItem,
+        desiredMaterial:selectedMat,
+        desiredColor:'Standard',
+        quantity:1,
+        notes,
+        budgetMinor: budgetVal>0 ? Math.round(budgetVal*100) : 0,
+        currencyCode,
+        privacyAccepted:true
+      })
+    });
+    const data = await r.json().catch(()=>({}));
+    if(!r.ok){
+      err.textContent = data.error || 'Could not submit request.';
+      btn.disabled = false; btn.textContent = 'Send Commission Request';
+      return;
+    }
+    document.getElementById('formCard').classList.add('hidden');
+    document.getElementById('doneMsg').textContent = data.message || 'We sent your tracking & live chat link to ' + customerContact + '.';
+    document.getElementById('refId').textContent = data.submissionId || 'Submitted';
+    const trackBtn = document.getElementById('trackBtn');
+    if(data.trackingPath){
+      const prefix = location.pathname.startsWith('/api/') ? '/api' : '';
+      trackBtn.href = prefix + data.trackingPath;
+      trackBtn.classList.remove('hidden');
+    } else {
+      trackBtn.classList.add('hidden');
+    }
+    document.getElementById('doneCard').classList.remove('hidden');
+  }catch(_){
+    err.textContent = 'Network error—please check your connection and try again.';
+    btn.disabled = false; btn.textContent = 'Send Commission Request';
+  }
+}
+</script>
+</body>
+</html>

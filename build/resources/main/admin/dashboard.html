@@ -1,0 +1,502 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>Mintara Cloud Control • {{ADMIN_DOMAIN}}</title>
+<style>
+  :root{
+    --bg:#131510;--side:#171a13;--surf:#1b1e16;--surf2:#24281e;--txt:#eef2e5;--mut:#9fa892;
+    --lime:#a8d56b;--lime-bg:#235205;--lime-fg:#d9f7a3;
+    --blue-bg:#064c8c;--blue-fg:#eaf4ff;--rust-bg:#8b3100;--rust-fg:#ffede4;
+    --plum-bg:#5d1384;--plum-fg:#f7d8ff;--err:#ffb4ab;--rad:24px;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--txt);font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;overflow-x:hidden}
+  .hidden{display:none!important}
+  .app{display:flex;min-height:100vh}
+  .sidebar{
+    width:248px;flex-shrink:0;background:var(--side);border-right:1.5px solid #252a1f;
+    padding:18px 14px;display:flex;flex-direction:column;gap:16px;transition:width .2s ease
+  }
+  .sidebar.collapsed{width:0;padding:0;overflow:hidden;border:none}
+  .brand{display:flex;align-items:center;gap:10px;font-weight:900;font-size:18px;letter-spacing:-.3px}
+  .dot{width:12px;height:12px;border-radius:50%;background:var(--lime);flex-shrink:0}
+  .statusbox{background:var(--surf2);border-radius:18px;padding:12px 14px;font-size:12px;line-height:1.6}
+  .statusbox b{display:block;font-size:11px;color:var(--mut);text-transform:uppercase;letter-spacing:.6px;margin-bottom:4px}
+  .sgroup{display:flex;flex-direction:column;gap:4px}
+  .slabel{font-size:10.5px;font-weight:800;color:var(--mut);letter-spacing:.8px;padding:4px 10px;text-transform:uppercase}
+  .navbtn{
+    width:100%;background:transparent;color:var(--txt);border:none;border-radius:14px;height:40px;padding:0 12px;
+    display:flex;align-items:center;justify-content:space-between;font:inherit;font-size:13.5px;font-weight:700;cursor:pointer;text-align:left
+  }
+  .navbtn:hover{background:var(--surf2)}
+  .navbtn.active{background:var(--lime-bg);color:var(--lime-fg)}
+  .badge{padding:2px 8px;border-radius:999px;font-size:11px;font-weight:800;background:var(--surf);color:var(--lime)}
+  .main{flex:1;min-width:0;display:flex;flex-direction:column}
+  .topbar{
+    height:58px;padding:0 18px;border-bottom:1.5px solid #23281d;background:var(--surf);
+    display:flex;align-items:center;justify-content:space-between;gap:12px
+  }
+  .content{padding:18px;max-width:1320px;width:100%;margin:0 auto}
+  .pill{display:inline-flex;align-items:center;gap:6px;padding:5px 12px;border-radius:999px;background:var(--surf2);color:var(--mut);font-size:12px;font-weight:700;white-space:nowrap}
+  .pill.ok{background:var(--lime-bg);color:var(--lime-fg)}
+  .kpigrid{display:grid;gap:12px;grid-template-columns:repeat(4,minmax(0,1fr));margin-bottom:14px}
+  @media(max-width:960px){.kpigrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+  @media(max-width:560px){.kpigrid{grid-template-columns:1fr}.sidebar{position:fixed;inset:0 auto 0 0;z-index:30}}
+  .bento{border-radius:var(--rad);padding:16px 18px;display:flex;flex-direction:column;justify-content:space-between;min-height:126px;cursor:pointer}
+  .bento h2{margin:4px 0 0;font-size:32px;font-weight:900;letter-spacing:-.5px}
+  .bento .lbl{font-size:13px;font-weight:800;opacity:.9}.bento .foot{font-size:12px;font-weight:700;opacity:.88;margin-top:10px;display:flex;justify-content:space-between}
+  .lime{background:var(--lime-bg);color:var(--lime-fg)}.blue{background:var(--blue-bg);color:var(--blue-fg)}
+  .rust{background:var(--rust-bg);color:var(--rust-fg)}.plum{background:var(--plum-bg);color:var(--plum-fg)}
+  .card{background:var(--surf);border-radius:var(--rad);padding:18px 20px;margin-bottom:14px}
+  .card h3{margin:0 0 4px;font-size:17px;font-weight:800}
+  .row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+  .split2{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:14px}
+  @media(max-width:920px){.split2{grid-template-columns:1fr}}
+  .sgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-top:12px}
+  .subgrid3{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:12px;margin-top:12px}
+  .pairgrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+  .subbox{background:var(--surf2);border-radius:18px;padding:14px;min-width:0}
+  .subbox h4{margin:0 0 10px;font-size:14px;color:var(--lime-fg);display:flex;justify-content:space-between;align-items:center}
+  .field{display:flex;flex-direction:column;gap:5px;margin-bottom:10px}
+  .field label{font-size:12px;color:var(--mut);font-weight:700}
+  input:not([type=checkbox]),select,textarea{
+    width:100%;height:40px;font:inherit;font-size:13.5px;border-radius:12px;border:1.5px solid #32382a;
+    background:var(--surf2);color:var(--txt);padding:0 12px;outline:none
+  }
+  .subbox input:not([type=checkbox]),.subbox select{background:var(--surf)}
+  input[type=checkbox]{width:17px;height:17px;accent-color:var(--lime)}
+  .chkrow{display:flex;flex-wrap:wrap;gap:12px;align-items:center;font-size:12.5px;font-weight:600}
+  .chkrow label{display:inline-flex;align-items:center;gap:6px;cursor:pointer}
+  button.btn{
+    height:38px;padding:0 16px;font:inherit;font-size:13px;font-weight:800;border-radius:999px;border:none;
+    cursor:pointer;background:var(--lime);color:#142105;display:inline-flex;align-items:center;justify-content:center;gap:6px
+  }
+  button.sec{background:var(--surf2);color:var(--txt);border:1.5px solid #394030}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  th,td{text-align:left;padding:10px 8px;border-bottom:1px solid #262b20;vertical-align:middle}
+  th{color:var(--mut);font-weight:700;font-size:12px}
+  .mapgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-top:10px}
+  .region{background:var(--surf2);border-radius:16px;padding:12px 14px;border:1.5px solid transparent}
+  .region.hot{border-color:#3b5e1d}
+  .login-box{max-width:420px;margin:10vh auto;background:var(--surf);padding:26px;border-radius:var(--rad)}
+  .modal-bg{position:fixed;inset:0;background:rgba(0,0,0,.68);display:flex;align-items:center;justify-content:center;z-index:40;padding:16px}
+  .modal{background:var(--surf);border-radius:var(--rad);padding:22px;width:100%;max-width:480px;max-height:90vh;overflow:auto}
+  .err{color:var(--err);font-size:13px;margin-top:6px}
+  .okmsg{color:var(--lime-fg);font-size:13px;font-weight:700}
+  a.portal{color:var(--lime);text-decoration:none;font-weight:700;font-size:13px}
+</style>
+</head>
+<body>
+<div id="loginView" class="login-box">
+  <div class="brand" style="margin-bottom:14px"><span class="dot"></span>Mintara Cloud Control</div>
+  <h2 style="margin:0 0 6px">Secure Admin Sign-In</h2>
+  <p style="margin:0 0 14px;color:var(--mut);font-size:13px">Verified domain: <b>{{ADMIN_DOMAIN}}</b></p>
+  <div id="stepToken">
+    <div class="field"><label>Admin Bootstrap Token</label><input id="tok" type="password" placeholder="MINTARA_ADMIN_BOOTSTRAP_TOKEN"/></div>
+    <button class="btn" style="width:100%" onclick="doLogin()">Unlock Manager</button>
+  </div>
+  <div id="stepOtp" class="hidden">
+    <p id="otpHint" style="font-size:13px;color:var(--lime-fg);margin:0 0 10px"></p>
+    <div class="field"><label>6-Digit Email Code</label><input id="otp" placeholder="123456" inputmode="numeric"/></div>
+    <button class="btn" style="width:100%" onclick="verifyOtp()">Verify &amp; Open</button>
+  </div>
+  <div id="loginErr" class="err"></div>
+</div>
+
+<div id="dashView" class="app hidden">
+  <aside id="sidebar" class="sidebar">
+    <div class="brand"><span class="dot"></span>Mintara</div>
+    <div class="statusbox">
+      <b>Status</b>
+      <div>● Active</div>
+      <div id="sbDb">DB: POSTGRES</div>
+      <div id="sbTag">Edition: Community</div>
+    </div>
+    <div class="sgroup">
+      <div class="slabel">Main</div>
+      <button class="navbtn active" data-sec="secOverview" onclick="nav('secOverview',this)">Dashboard</button>
+      <button class="navbtn" data-sec="secAccounts" onclick="nav('secAccounts',this)">Accounts <span class="badge" id="bAcc">0</span></button>
+    </div>
+    <div class="sgroup">
+      <div class="slabel">Operations</div>
+      <button class="navbtn" data-sec="secSupport" onclick="nav('secSupport',this)">Support Inbox <span class="badge" id="bSup">0</span></button>
+      <button class="navbtn" data-sec="secTelemetry" onclick="nav('secTelemetry',this)">Crash Telemetry <span class="badge" id="bCrash">0</span></button>
+      <button class="navbtn" data-sec="secMap" onclick="nav('secMap',this)">Usage Map</button>
+    </div>
+    <div class="sgroup">
+      <div class="slabel">System</div>
+      <button class="navbtn" data-sec="secSettings" onclick="nav('secSettings',this)">Global Settings</button>
+      <button class="navbtn" data-sec="secPortals" onclick="nav('secPortals',this)">Public Portals</button>
+    </div>
+  </aside>
+
+  <div class="main">
+    <header class="topbar">
+      <div class="row">
+        <button class="btn sec" style="height:34px;padding:0 12px" onclick="document.getElementById('sidebar').classList.toggle('collapsed')">☰</button>
+        <span class="pill" id="tagPill">OFFICIAL</span>
+        <span class="pill" id="dbPill">DB</span>
+      </div>
+      <div class="row">
+        <span class="pill">host: {{ADMIN_DOMAIN}}</span>
+        <button class="btn sec" style="height:34px;padding:0 12px" onclick="doLogout()">Lock</button>
+      </div>
+    </header>
+
+    <div class="content">
+      <div class="kpigrid">
+        <div class="bento blue" onclick="nav('secAccounts')">
+          <div class="lbl">Total Accounts</div>
+          <h2 id="kAcc">0</h2>
+          <div class="foot"><span id="kPlanSplit">0 Free • 0 Pro</span><span>Manage →</span></div>
+        </div>
+        <div class="bento rust" onclick="nav('secAccounts')">
+          <div class="lbl">Active Request Links</div>
+          <h2 id="kLinks">0</h2>
+          <div class="foot"><span id="kComm">0 commissions</span><span>Inspect →</span></div>
+        </div>
+        <div class="bento plum" onclick="nav('secSupport')">
+          <div class="lbl">Open Support Tickets</div>
+          <h2 id="kSup">0</h2>
+          <div class="foot"><span>User &amp; privacy requests</span><span>Inbox →</span></div>
+        </div>
+        <div class="bento lime" onclick="nav('secTelemetry')">
+          <div class="lbl">Storage &amp; Telemetry</div>
+          <h2 id="kSto">0 MB</h2>
+          <div class="foot"><span id="kCrash">0 crash reports</span><span>Details →</span></div>
+        </div>
+      </div>
+
+      <section id="secOverview" class="secpane">
+        <div class="split2">
+          <div class="card">
+            <h3>Tenant Storage &amp; Quota Utilization</h3>
+            <p style="margin:0 0 10px;color:var(--mut);font-size:12.5px">Live per-account storage &amp; active request link load</p>
+            <div id="activityChart"></div>
+          </div>
+          <div class="card">
+            <h3>Continent Distribution</h3>
+            <p style="margin:0 0 10px;color:var(--mut);font-size:12.5px">Accounts &amp; opt-in anonymous crash telemetry by continent</p>
+            <div id="regionGrid" class="mapgrid"></div>
+          </div>
+        </div>
+      </section>
+
+      <section id="secAccounts" class="secpane hidden">
+        <div class="card">
+          <div class="row" style="justify-content:space-between;margin-bottom:12px">
+            <div><h3>Account Manager</h3><div style="color:var(--mut);font-size:12.5px">Provision users, adjust quotas, or suspend accounts</div></div>
+            <div class="row">
+              <input id="search" placeholder="Filter email or region..." style="width:220px" oninput="renderAccounts()"/>
+              <button class="btn" onclick="openCreate()">+ Create Account</button>
+            </div>
+          </div>
+          <div style="overflow-x:auto">
+            <table>
+              <thead><tr><th>Account</th><th>Plan</th><th>Storage</th><th>Links &amp; Orders</th><th>Features</th><th>Action</th></tr></thead>
+              <tbody id="accBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section id="secSupport" class="secpane hidden">
+        <div class="card">
+          <h3>Support Inbox</h3>
+          <p style="margin:0 0 12px;color:var(--mut);font-size:12.5px">Messages submitted from <a class="portal" href="/support" target="_blank">/support</a></p>
+          <table>
+            <thead><tr><th>ID</th><th>From</th><th>Subject &amp; Message</th><th>Status</th><th>Action</th></tr></thead>
+            <tbody id="supBody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="secTelemetry" class="secpane hidden">
+        <div class="card">
+          <h3>Anonymous Crash Reports (Opt-In)</h3>
+          <p style="margin:0 0 12px;color:var(--mut);font-size:12.5px">Contains only app version, platform, coarse continent, and redacted summary</p>
+          <table>
+            <thead><tr><th>ID</th><th>Version</th><th>Continent</th><th>Summary</th></tr></thead>
+            <tbody id="crashBody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="secMap" class="secpane hidden">
+        <div class="card">
+          <h3>Regional Usage Map</h3>
+          <div id="regionGridFull" class="mapgrid"></div>
+        </div>
+      </section>
+
+      <section id="secSettings" class="secpane hidden">
+        <div class="card">
+          <div class="row" style="justify-content:space-between">
+            <div><h3>Global Settings</h3><div style="color:var(--mut);font-size:12.5px">Server defaults, quotas, 2FA, and AI trade estimator</div></div>
+            <div class="row"><span id="gsMsg" class="okmsg"></span><button class="btn" onclick="saveGlobalSettings()">Save Global Settings</button></div>
+          </div>
+          <div class="sgrid">
+            <div class="field"><label>Instance Name</label><input id="gsName"/></div>
+            <div class="field"><label>Announcement Banner</label><input id="gsBanner"/></div>
+            <div class="field"><label>Default Plan</label><select id="gsDefPlan"><option value="FREE">FREE</option><option value="PRO_MONTHLY">PRO_MONTHLY</option><option value="PRO_YEARLY">PRO_YEARLY</option><option value="SELF_HOSTED">SELF_HOSTED</option></select></div>
+            <div class="field"><label>Admin Session Days</label><input id="gsSessDays" type="number"/></div>
+            <div class="field"><label>User Email 2FA</label><select id="gsUser2fa"><option value="ENV">Follow .env</option><option value="ON">Required</option><option value="OFF">Disabled</option></select></div>
+            <div class="field"><label>Admin Email 2FA</label><select id="gsAdmin2fa"><option value="ENV">Follow .env</option><option value="ON">Required</option><option value="OFF">Disabled</option></select></div>
+          </div>
+          <div class="chkrow" style="margin-top:8px"><label><input id="gsAllowReg" type="checkbox"/> Allow public account registration</label></div>
+          <div class="subgrid3">
+            <div class="subbox">
+              <h4>Free Plan Defaults</h4>
+              <div class="pairgrid">
+                <div class="field"><label>Storage (MB)</label><input id="gsFStorage" type="number"/></div>
+                <div class="field"><label>Request Links</label><input id="gsFLinks" type="number"/></div>
+                <div class="field"><label>Commissions/Link</label><input id="gsFComm" type="number"/></div>
+                <div class="field"><label>Chars/Msg</label><input id="gsFChars" type="number"/></div>
+              </div>
+              <div class="chkrow"><label><input id="gsFAi" type="checkbox"/> AI Trade</label><label><input id="gsFImg" type="checkbox"/> Images</label></div>
+            </div>
+            <div class="subbox">
+              <h4>Pro &amp; Self-Hosted Defaults</h4>
+              <div class="pairgrid">
+                <div class="field"><label>Storage (MB)</label><input id="gsPStorage" type="number"/></div>
+                <div class="field"><label>Request Links</label><input id="gsPLinks" type="number"/></div>
+                <div class="field"><label>Commissions/Link</label><input id="gsPComm" type="number"/></div>
+                <div class="field"><label>Chars/Msg</label><input id="gsPChars" type="number"/></div>
+              </div>
+              <div class="chkrow"><label><input id="gsPAi" type="checkbox"/> AI Trade</label><label><input id="gsPImg" type="checkbox"/> Images</label></div>
+            </div>
+            <div class="subbox">
+              <h4>Server AI Trade Key <span id="gsAiStatus" class="pill">Not set</span></h4>
+              <div class="field"><label>Provider</label><select id="gsAiProv"><option value="GEMINI">Gemini</option><option value="OPENAI">OpenAI</option></select></div>
+              <div class="field"><label>Model</label><input id="gsAiModel"/></div>
+              <div class="field"><label>API Key (leave blank to keep)</label><input id="gsAiKey" type="password"/></div>
+              <div class="chkrow"><label><input id="gsAiClear" type="checkbox"/> Clear stored key</label></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="secPortals" class="secpane hidden">
+        <div class="card">
+          <h3>Public Google Play &amp; User Self-Service Portals</h3>
+          <p style="color:var(--mut);font-size:13px">Share these HTTPS URLs on your Google Play Console listing and privacy policy:</p>
+          <div class="mapgrid">
+            <div class="region"><b>Privacy Policy</b><div style="margin-top:6px"><a class="portal" href="/privacy" target="_blank">/privacy →</a></div></div>
+            <div class="region"><b>Account Deletion URL</b><div style="margin-top:6px"><a class="portal" href="/account/delete" target="_blank">/account/delete →</a></div></div>
+            <div class="region"><b>Account Recovery</b><div style="margin-top:6px"><a class="portal" href="/account/recover" target="_blank">/account/recover →</a></div></div>
+            <div class="region"><b>Support Contact</b><div style="margin-top:6px"><a class="portal" href="/support" target="_blank">/support →</a></div></div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </div>
+</div>
+
+<div id="editModal" class="modal-bg hidden"><div class="modal">
+  <h3 id="emTitle" style="margin-top:0">Edit Account</h3><input id="emId" type="hidden"/>
+  <div class="field"><label>Plan</label><select id="emPlan"><option value="FREE">FREE</option><option value="PRO_MONTHLY">PRO_MONTHLY</option><option value="PRO_YEARLY">PRO_YEARLY</option><option value="SELF_HOSTED">SELF_HOSTED</option></select></div>
+  <div class="pairgrid">
+    <div class="field"><label>Storage (MB)</label><input id="emSto" type="number"/></div>
+    <div class="field"><label>Request Links</label><input id="emLinks" type="number"/></div>
+    <div class="field"><label>Commissions/Link</label><input id="emComm" type="number"/></div>
+    <div class="field"><label>Chars/Msg</label><input id="emChars" type="number"/></div>
+  </div>
+  <div class="chkrow" style="margin:8px 0">
+    <label><input id="emAi" type="checkbox"/> AI Trade</label>
+    <label><input id="emImg" type="checkbox"/> Images</label>
+    <label><input id="emSusp" type="checkbox"/> Suspend</label>
+  </div>
+  <div class="subbox" style="margin-top:12px">
+    <h4>Security Actions</h4>
+    <div class="field"><label>Reset User Password (8+ chars)</label><input id="emNewPass" type="password" placeholder="New temporary password"/></div>
+    <div class="row" style="gap:8px">
+      <button class="btn sec" style="height:34px;flex:1" onclick="adminResetPass()">Reset Password</button>
+      <button class="btn sec" style="height:34px;flex:1" onclick="adminRevokeSessions()">Force Sign-Out</button>
+    </div>
+    <button class="btn" style="width:100%;margin-top:8px;background:#ffb4ab;color:#5c110d" onclick="adminDeleteAcc()">Delete Account Forever</button>
+    <div id="emSecMsg" class="okmsg" style="margin-top:6px"></div>
+  </div>
+  <div class="row" style="justify-content:flex-end;margin-top:12px">
+    <button class="btn sec" onclick="closeModal('editModal')">Cancel</button>
+    <button class="btn sec" onclick="saveEdit(true)">Clear Overrides</button>
+    <button class="btn" onclick="saveEdit(false)">Save</button>
+  </div>
+</div></div>
+
+<div id="createModal" class="modal-bg hidden"><div class="modal">
+  <h3 style="margin-top:0">Create Account</h3>
+  <div class="field"><label>Email</label><input id="caEmail" type="email"/></div>
+  <div class="field"><label>Temporary Password (8+ chars)</label><input id="caPass" type="password"/></div>
+  <div class="pairgrid">
+    <div class="field"><label>Plan</label><select id="caPlan"><option value="FREE">FREE</option><option value="PRO_MONTHLY">PRO_MONTHLY</option><option value="PRO_YEARLY">PRO_YEARLY</option><option value="SELF_HOSTED">SELF_HOSTED</option></select></div>
+    <div class="field"><label>Continent / Region</label><select id="caRegion"><option value="EU">EU</option><option value="NA">NA</option><option value="AS">AS</option><option value="SA">SA</option><option value="AF">AF</option><option value="OC">OC</option></select></div>
+  </div>
+  <div id="caErr" class="err"></div>
+  <div class="row" style="justify-content:flex-end;margin-top:12px">
+    <button class="btn sec" onclick="closeModal('createModal')">Cancel</button>
+    <button class="btn" onclick="createAccount()">Create</button>
+  </div>
+</div></div>
+
+<script>
+let chId='', snap=null, tickets=[], crashes=[];
+const SK='mintara_admin_sess';
+const mb = b => (b/(1024*1024)).toFixed(1)+' MB';
+function getSess(){try{return localStorage.getItem(SK)||'';}catch{return '';}}
+function setSess(t){try{t?localStorage.setItem(SK,t):localStorage.removeItem(SK);}catch{}}
+function api(u,o={}){const h=Object.assign({},o.headers||{});const t=getSess();if(t)h['X-Admin-Session']=t;return fetch(u,Object.assign({},o,{headers:h,credentials:'include'}));}
+function nav(secId, btn){
+  document.querySelectorAll('.secpane').forEach(s=>s.classList.add('hidden'));
+  document.getElementById(secId).classList.remove('hidden');
+  document.querySelectorAll('.navbtn').forEach(b=>b.classList.toggle('active', b.dataset.sec===secId));
+}
+async function doLogin(){
+  document.getElementById('loginErr').textContent='';
+  const r=await api('/api/v1/admin/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({adminToken:tok.value})});
+  const d=await r.json();
+  if(r.status===202){chId=d.challengeId;otpHint.textContent=d.message;stepToken.classList.add('hidden');stepOtp.classList.remove('hidden');return;}
+  if(!r.ok){loginErr.textContent=d.error||'Sign-in failed';return;}
+  if(d.sessionToken)setSess(d.sessionToken);
+  loadAll();
+}
+async function verifyOtp(){
+  const r=await api('/api/v1/admin/verify-2fa',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({challengeId:chId,code:otp.value})});
+  const d=await r.json();
+  if(!r.ok){loginErr.textContent=d.error||'Invalid code';return;}
+  if(d.sessionToken)setSess(d.sessionToken);
+  loadAll();
+}
+async function doLogout(){await api('/api/v1/admin/logout',{method:'POST'});setSess('');location.reload();}
+function triToSel(v){return v===true?'ON':v===false?'OFF':'ENV';}
+function selToTri(v){return v==='ON'?true:v==='OFF'?false:null;}
+function popGs(g){
+  if(!g)return;
+  gsName.value=g.instanceName||'Mintara Cloud';gsBanner.value=g.announcementBanner||'';
+  gsAllowReg.checked=!!g.allowNewRegistrations;gsDefPlan.value=g.defaultNewAccountPlan||'FREE';
+  gsUser2fa.value=triToSel(g.requireUserEmail2fa);gsAdmin2fa.value=triToSel(g.requireAdminEmail2fa);
+  gsSessDays.value=g.adminSessionDays||30;
+  gsFStorage.value=g.freeMaxStorageMb||25;gsFLinks.value=g.freeMaxRequestLinks||5;gsFComm.value=g.freeMaxCommissionsPerLink||10;gsFChars.value=g.freeMaxMessageChars||200;
+  gsFAi.checked=!!g.freeAiTradeEstimation;gsFImg.checked=!!g.freeCommissionImages;
+  gsPStorage.value=g.proMaxStorageMb||500;gsPLinks.value=g.proMaxRequestLinks||50;gsPComm.value=g.proMaxCommissionsPerLink||200;gsPChars.value=g.proMaxMessageChars||500;
+  gsPAi.checked=!!g.proAiTradeEstimation;gsPImg.checked=!!g.proCommissionImages;
+  gsAiProv.value=g.aiProvider||'GEMINI';gsAiModel.value=g.aiModel||'gemini-2.5-flash';
+  gsAiStatus.textContent=g.aiApiKeyConfigured?'Key configured':'Not set';
+}
+async function saveGlobalSettings(){
+  const n=(el,d)=>{const v=Number(el.value);return Number.isFinite(v)&&v>0?v:d;};
+  const r=await api('/api/v1/admin/settings',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+    instanceName:gsName.value,announcementBanner:gsBanner.value,allowNewRegistrations:gsAllowReg.checked,defaultNewAccountPlan:gsDefPlan.value,
+    requireUserEmail2fa:selToTri(gsUser2fa.value),requireAdminEmail2fa:selToTri(gsAdmin2fa.value),adminSessionDays:n(gsSessDays,30),
+    freeMaxStorageMb:n(gsFStorage,25),freeMaxRequestLinks:n(gsFLinks,5),freeMaxCommissionsPerLink:n(gsFComm,10),freeMaxMessageChars:n(gsFChars,200),
+    freeAiTradeEstimation:gsFAi.checked,freeCommissionImages:gsFImg.checked,
+    proMaxStorageMb:n(gsPStorage,500),proMaxRequestLinks:n(gsPLinks,50),proMaxCommissionsPerLink:n(gsPComm,200),proMaxMessageChars:n(gsPChars,500),
+    proAiTradeEstimation:gsPAi.checked,proCommissionImages:gsPImg.checked,
+    aiProvider:gsAiProv.value,aiModel:gsAiModel.value,aiApiKey:gsAiKey.value,clearAiApiKey:gsAiClear.checked
+  })});
+  if(r.ok){gsMsg.textContent='Saved';setTimeout(()=>gsMsg.textContent='',2400);loadAll();}
+}
+async function loadAll(){
+  const r=await api('/api/v1/admin/overview');
+  if(r.status===401){setSess('');dashView.classList.add('hidden');loginView.classList.remove('hidden');return;}
+  snap=await r.json();
+  loginView.classList.add('hidden');dashView.classList.remove('hidden');
+  const sr=await api('/api/v1/admin/support'); tickets=sr.ok?await sr.json():[];
+  const cr=await api('/api/v1/admin/telemetry/crashes'); crashes=cr.ok?await cr.json():[];
+  const id=snap.officialIdentity;
+  tagPill.textContent=id.officialVerified?('OFFICIAL • '+id.recognizableTag64):('EDITION: '+id.edition);
+  tagPill.className=id.officialVerified?'pill ok':'pill';
+  dbPill.textContent='DB: '+snap.databaseProvider.toUpperCase();
+  sbDb.textContent='DB: '+snap.databaseProvider.toUpperCase();
+  sbTag.textContent=id.officialVerified?('Official: '+id.recognizableTag64):('Edition: '+id.edition);
+  kAcc.textContent=snap.totalAccounts; bAcc.textContent=snap.totalAccounts;
+  kPlanSplit.textContent=snap.freeAccounts+' Free • '+snap.proAccounts+' Pro';
+  kLinks.textContent=snap.totalActiveLinks; kComm.textContent=snap.totalCommissions+' commissions';
+  const openSup=tickets.filter(t=>t.status==='OPEN').length;
+  kSup.textContent=openSup; bSup.textContent=openSup;
+  kSto.textContent=mb(snap.totalStorageUsedBytes); kCrash.textContent=crashes.length+' crash reports'; bCrash.textContent=crashes.length;
+  popGs(snap.globalSettings);
+  renderChart(); renderMaps(); renderAccounts(); renderSupport(); renderCrashes();
+}
+function renderChart(){
+  const items=(snap.accounts||[]).slice(0,12);
+  if(!items.length){activityChart.innerHTML='<div style="color:var(--mut);font-size:13px">No tenant activity yet.</div>';return;}
+  const bars=items.map((a,i)=>{
+    const pct=a.effectiveLimits.maxStorageBytes?Math.min(100,Math.max(8,Math.round(100*a.storageUsedBytes/a.effectiveLimits.maxStorageBytes))):8;
+    const x=i*44+12; const h=Math.round(pct*1.1);
+    return '<rect x="'+x+'" y="'+(120-h)+'" width="26" height="'+h+'" rx="8" fill="#a8d56b"/>'+
+      '<text x="'+(x+13)+'" y="138" text-anchor="middle" font-size="10" fill="#9fa892">'+(a.region||'EU')+'</text>';
+  }).join('');
+  activityChart.innerHTML='<svg viewBox="0 0 '+Math.max(320,items.length*44+24)+' 150" style="width:100%;height:150px">'+bars+'</svg>';
+}
+function renderMaps(){
+  const html=(snap.regionUsageMap||[]).map(r=>'<div class="region '+(r.accounts>0?'hot':'')+'"><b>'+r.region+'</b><div style="font-size:12px;color:var(--mut);margin-top:4px">'+r.accounts+' acc • '+mb(r.storageUsedBytes)+'</div></div>').join('');
+  regionGrid.innerHTML=html; regionGridFull.innerHTML=html;
+}
+function renderAccounts(){
+  const q=(search.value||'').toLowerCase();
+  const rows=(snap.accounts||[]).filter(a=>a.email.toLowerCase().includes(q)||a.region.toLowerCase().includes(q));
+  accBody.innerHTML=rows.map(a=>'<tr><td><b>'+a.email+'</b><div style="font-size:11px;color:var(--mut)">'+a.region+(a.suspended?' • SUSPENDED':'')+'</div></td>'+
+    '<td><span class="pill '+(a.planTier==='FREE'?'':'ok')+'">'+a.planTier+'</span></td>'+
+    '<td>'+mb(a.storageUsedBytes)+' / '+mb(a.effectiveLimits.maxStorageBytes)+'</td>'+
+    '<td>'+a.activeLinksCount+'/'+a.effectiveLimits.maxRequestLinks+' links • '+a.totalCommissionsCount+' comm</td>'+
+    '<td>'+a.effectiveLimits.maxMessageChars+'ch • AI:'+(a.effectiveLimits.aiTradeEstimationEnabled?'ON':'OFF')+'</td>'+
+    '<td><div class="row" style="gap:6px"><button class="btn sec" style="height:32px;padding:0 12px" onclick="openEdit(\''+a.tenantId+'\')">Edit</button>'+
+    '<button class="btn sec" style="height:32px;padding:0 12px" onclick="quickSuspend(\''+a.tenantId+'\','+(!a.suspended)+')">'+(a.suspended?'Unsuspend':'Suspend')+'</button></div></td></tr>').join('')||'<tr><td colspan="6" style="color:var(--mut)">No accounts.</td></tr>';
+}
+async function quickSuspend(id,susp){
+  await api('/api/v1/admin/accounts/'+id,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({suspended:susp})});
+  loadAll();
+}
+async function adminResetPass(){
+  emSecMsg.textContent='';
+  const r=await api('/api/v1/admin/accounts/'+emId.value+'/reset-password',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({newPassword:emNewPass.value})});
+  const d=await r.json().catch(()=>({}));
+  emSecMsg.textContent=r.ok?'Password reset & active sessions revoked.':(d.error||'Failed');
+  emNewPass.value='';
+}
+async function adminRevokeSessions(){
+  const r=await api('/api/v1/admin/accounts/'+emId.value+'/revoke-sessions',{method:'POST'});
+  emSecMsg.textContent=r.ok?'All active sessions revoked.':'Failed';
+}
+async function adminDeleteAcc(){
+  if(!confirm('Permanently delete this account and all its cloud data?'))return;
+  const r=await api('/api/v1/admin/accounts/'+emId.value,{method:'DELETE'});
+  if(r.ok){closeModal('editModal');loadAll();}
+}
+function renderSupport(){
+  supBody.innerHTML=tickets.map(t=>'<tr><td><b>'+t.id+'</b></td><td>'+t.email+'</td><td><b>'+t.subject+'</b><div style="font-size:12px;color:var(--mut)">'+t.message+'</div></td>'+
+    '<td><span class="pill '+(t.status==='OPEN'?'':'ok')+'">'+t.status+'</span></td>'+
+    '<td><button class="btn sec" style="height:32px" onclick="toggleTicket(\''+t.id+'\',\''+(t.status==='OPEN'?'RESOLVED':'OPEN')+'\')">'+(t.status==='OPEN'?'Resolve':'Reopen')+'</button></td></tr>').join('')||'<tr><td colspan="5" style="color:var(--mut)">No support tickets.</td></tr>';
+}
+async function toggleTicket(id,st){await api('/api/v1/admin/support/'+id,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({status:st})});loadAll();}
+function renderCrashes(){
+  crashBody.innerHTML=crashes.map(c=>'<tr><td><b>'+c.id+'</b></td><td>'+c.appVersion+' ('+c.platform+')</td><td>'+c.continentCode+'</td><td>'+c.summary+'</td></tr>').join('')||'<tr><td colspan="4" style="color:var(--mut)">No anonymous crash reports.</td></tr>';
+}
+function openEdit(id){
+  const a=snap.accounts.find(x=>x.tenantId===id);if(!a)return;
+  emId.value=id;emTitle.textContent='Edit '+a.email;emPlan.value=a.planTier;
+  emSto.value=a.customOverrides.maxStorageBytes?Math.round(a.customOverrides.maxStorageBytes/(1024*1024)):'';
+  emLinks.value=a.customOverrides.maxRequestLinks??'';emComm.value=a.customOverrides.maxCommissionsPerLink??'';
+  emChars.value=a.customOverrides.maxMessageChars??'';emAi.checked=a.effectiveLimits.aiTradeEstimationEnabled;
+  emImg.checked=a.effectiveLimits.commissionImagesEnabled;emSusp.checked=a.suspended;
+  editModal.classList.remove('hidden');
+}
+async function saveEdit(reset){
+  const n=el=>el.value?Number(el.value):null;
+  const body=reset?{planTier:emPlan.value,suspended:emSusp.checked,clearCustomOverrides:true}:{planTier:emPlan.value,suspended:emSusp.checked,customStorageMb:n(emSto),customMaxLinks:n(emLinks),customMaxCommissionsPerLink:n(emComm),customMaxMessageChars:n(emChars),customAiTradeEstimation:emAi.checked,customCommissionImages:emImg.checked};
+  await api('/api/v1/admin/accounts/'+emId.value,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  closeModal('editModal');loadAll();
+}
+function openCreate(){caErr.textContent='';createModal.classList.remove('hidden');}
+async function createAccount(){
+  const r=await api('/api/v1/admin/accounts',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:caEmail.value,password:caPass.value,planTier:caPlan.value,region:caRegion.value})});
+  if(!r.ok){const e=await r.json().catch(()=>({}));caErr.textContent=e.error||'Failed';return;}
+  closeModal('createModal');loadAll();
+}
+function closeModal(id){document.getElementById(id).classList.add('hidden');}
+loadAll();
+</script>
+</body>
+</html>
