@@ -100,6 +100,42 @@ internal fun isValidEmailContact(raw: String): Boolean {
     return domain.length >= 3 && domain.contains('.') && !clean.contains(' ')
 }
 
+@Serializable
+data class CommissionAbuseReportRequest(
+    val reason: String,
+    val blockClient: Boolean = false,
+)
+
+internal object ChatModerationFilter {
+    private val blockedTerms = listOf(
+        "kys",
+        "kill yourself",
+        "nigger",
+        "faggot",
+        "retard",
+        "cp ",
+        "csam",
+        "free crypto",
+        "claim your prize",
+        "whatsapp me at",
+    )
+    private val suspiciousUrlRegex = Regex("https?://\\d+\\.\\d+\\.\\d+\\.\\d+", RegexOption.IGNORE_CASE)
+
+    fun check(body: String): String? {
+        val lower = body.lowercase()
+        if (blockedTerms.any { lower.contains(it) }) {
+            return "Message blocked by chat moderation: abusive or prohibited content detected."
+        }
+        if (suspiciousUrlRegex.containsMatchIn(lower)) {
+            return "Message blocked by chat moderation: direct IP links are not permitted."
+        }
+        if (body.length >= 12 && body.all { !it.isLetterOrDigit() }) {
+            return "Message blocked by chat moderation: invalid spam content."
+        }
+        return null
+    }
+}
+
 internal fun statusDisplayLabel(status: String): Pair<String, Int> = when (status.uppercase()) {
     "INQUIRY" -> "Inquiry" to 15
     "REQUESTED" -> "Requested" to 22
@@ -291,6 +327,43 @@ internal fun Route.registerCommissionTrackingRoutes(store: TenantIsolatedStore) 
         store.persistState()
         call.respond(HttpStatusCode.OK, sub)
     }
+
+    registerCommissionModerationRoutes(store)
+}
+
+private fun Route.registerCommissionModerationRoutes(store: TenantIsolatedStore) {
+
+    post("/api/v1/commissions/{commissionId}/block") {
+        val tenantId = store.resolveTenant(call.request.header("Authorization"))
+            ?: return@post call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "Authentication required"))
+        val sub = store.findSubmissionForTenant(tenantId, call.parameters["commissionId"].orEmpty())
+            ?: return@post call.respond(HttpStatusCode.NotFound, mapOf("error" to "Commission not found"))
+        sub.blocked = true
+        sub.status = "CANCELLED"
+        store.persistState()
+        call.respond(HttpStatusCode.OK, mapOf("status" to "blocked", "submissionId" to sub.submissionId))
+    }
+
+    post("/api/v1/commissions/{commissionId}/report") {
+        val tenantId = store.resolveTenant(call.request.header("Authorization"))
+            ?: return@post call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "Authentication required"))
+        val commissionId = call.parameters["commissionId"].orEmpty()
+        val req = call.receive<CommissionAbuseReportRequest>()
+        val reason = req.reason.trim().ifBlank { "Abusive or spam user content" }.take(1000)
+        val reporterEmail = store.accountsByTenant[tenantId]?.email ?: "$tenantId@mintara.local"
+        val sub = store.findSubmissionForTenant(tenantId, commissionId)
+        if (req.blockClient && sub != null) {
+            sub.blocked = true
+            sub.status = "CANCELLED"
+        }
+        val ticket = store.createSupportTicket(
+            email = reporterEmail,
+            subject = "[Moderation Report] Commission $commissionId",
+            message = "Client: ${sub?.customerName ?: "local"} (${sub?.customerContact ?: "n/a"})\nReason: $reason",
+            continent = store.accountsByTenant[tenantId]?.region ?: "UNSPECIFIED",
+        )
+        call.respond(HttpStatusCode.Created, mapOf("status" to "reported", "ticketId" to ticket.id))
+    }
 }
 
 private suspend fun respondPublicTrackPageOrJson(call: ApplicationCall, store: TenantIsolatedStore) {
@@ -328,14 +401,17 @@ private suspend fun handlePublicTrackClientMessage(call: ApplicationCall, store:
     val req = call.receive<PublicClientChatPostRequest>()
     val clean = req.body.trim()
     val limits = store.limitsForTenant(sub.tenantId)
-    if (clean.isEmpty()) {
-        return call.respond(HttpStatusCode.BadRequest, mapOf("error" to "Message cannot be empty"))
+    val moderationViolation = ChatModerationFilter.check(clean)
+    val rejected = when {
+        sub.blocked -> HttpStatusCode.Forbidden to "Messaging has been blocked for this commission."
+        clean.isEmpty() -> HttpStatusCode.BadRequest to "Message cannot be empty"
+        moderationViolation != null -> HttpStatusCode.BadRequest to moderationViolation
+        clean.length > limits.maxMessageChars ->
+            HttpStatusCode.Forbidden to "Message exceeds limit of ${limits.maxMessageChars} characters."
+        else -> null
     }
-    if (clean.length > limits.maxMessageChars) {
-        return call.respond(
-            HttpStatusCode.Forbidden,
-            mapOf("error" to "Message exceeds limit of ${limits.maxMessageChars} characters."),
-        )
+    if (rejected != null) {
+        return call.respond(rejected.first, mapOf("error" to rejected.second))
     }
     store.recordCommissionMessage(sub.tenantId, "web-${sub.submissionId}", "CLIENT", clean)
     val saved = store.appendSyncedWebChatMessage(sub, "CLIENT", clean)

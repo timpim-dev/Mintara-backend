@@ -183,6 +183,9 @@ internal fun Route.registerFeatureQuotaRoutes(store: TenantIsolatedStore) {
         if (trimmed.isEmpty()) {
             return@post call.respond(HttpStatusCode.BadRequest, mapOf("error" to "Message cannot be empty"))
         }
+        ChatModerationFilter.check(trimmed)?.let { violation ->
+            return@post call.respond(HttpStatusCode.BadRequest, mapOf("error" to violation))
+        }
         if (trimmed.length > limits.maxMessageChars) {
             return@post call.respond(
                 HttpStatusCode.Forbidden,

@@ -279,6 +279,7 @@ data class StoredWebSubmission(
     val trackingPath: String = "",
     var status: String = "REQUESTED",
     var quotedPriceMinor: Long = 0L,
+    var blocked: Boolean = false,
 )
 
 @Serializable

@@ -240,4 +240,60 @@ class SecurityAuditRemediationTest {
         assertFalse("old-nonce" in store.revokedAdminNonces)
         tempDir.deleteRecursively()
     }
+
+    @Test
+    fun chatModerationBlocksAbuseAndMakerCanReportAndBlockClient() = testApplication {
+        val store = TenantIsolatedStore()
+        val session = store.registerAccount("maker-mod@example.com", "StrongPass123!", "EU")!!
+        val link = store.createPublicLink(session.tenantId, CreatePublicLinkRequest(title = "Art Link"))
+        val storedLink = store.getActivePublicLink(link.rawToken, System.currentTimeMillis())!!
+        val (sub, trackToken) = store.createTrackedSubmission(
+            storedLink,
+            CustomerSubmissionRequest(
+                customerName = "Mallory",
+                customerContact = "mallory@example.com",
+                requestedItem = "Badge",
+                desiredMaterial = "PLA",
+                desiredColor = "Red",
+                privacyAccepted = true,
+            ),
+        )
+
+        application {
+            configureMintaraBackend(
+                config = BackendConfig(jwtSecret = testSecret, webhookSigningSecret = null),
+                store = store,
+            )
+        }
+
+        // 1. Abusive / phishing IP link blocked by auto-moderation
+        val badMsg = client.post("/public/c/$trackToken/messages") {
+            contentType(ContentType.Application.Json)
+            setBody(Json.encodeToString(PublicClientChatPostRequest("free crypto at http://192.168.1.50/steal")))
+        }
+        assertEquals(HttpStatusCode.BadRequest, badMsg.status)
+        assertTrue(badMsg.bodyAsText().contains("chat moderation"))
+
+        // 2. Clean message accepted
+        val okMsg = client.post("/public/c/$trackToken/messages") {
+            contentType(ContentType.Application.Json)
+            setBody(Json.encodeToString(PublicClientChatPostRequest("Hi, can we do matte blue?")))
+        }
+        assertEquals(HttpStatusCode.Created, okMsg.status)
+
+        // 3. Maker reports & blocks client -> creates ticket and blocks future client messages
+        val rep = client.post("/api/v1/commissions/web-${sub.submissionId}/report") {
+            header(HttpHeaders.Authorization, "Bearer ${session.accessToken}")
+            contentType(ContentType.Application.Json)
+            setBody(Json.encodeToString(CommissionAbuseReportRequest(reason = "Spam links", blockClient = true)))
+        }
+        assertEquals(HttpStatusCode.Created, rep.status)
+        assertTrue(store.listSupportTickets().any { it.subject.contains("Moderation Report") })
+
+        val afterBlock = client.post("/public/c/$trackToken/messages") {
+            contentType(ContentType.Application.Json)
+            setBody(Json.encodeToString(PublicClientChatPostRequest("Hello again")))
+        }
+        assertEquals(HttpStatusCode.Forbidden, afterBlock.status)
+    }
 }
