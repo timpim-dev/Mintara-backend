@@ -348,7 +348,23 @@
 </div>
 
 <div id="editModal" class="modal-bg hidden"><div class="modal">
-  <h3 id="emTitle" style="margin-top:0">Edit Account</h3><input id="emId" type="hidden"/>
+  <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:10px">
+    <h3 id="emTitle" style="margin:0">Edit Account</h3>
+    <button id="emInfoBtn" type="button" title="Account age &amp; usage stats" onclick="toggleEditInfo()" style="background:transparent;border:0;padding:2px;cursor:pointer;color:var(--lime);display:inline-flex;align-items:center;justify-content:center">
+      <svg width="26" height="26" viewBox="0 0 100 100" fill="none" stroke="currentColor" stroke-width="7" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M50 6 L59 13 L70 10 L76 20 L87 22 L88 33 L96 41 L92 52 L96 63 L88 71 L87 82 L76 84 L70 94 L59 91 L50 98 L41 91 L30 94 L24 84 L13 82 L12 71 L4 63 L8 52 L4 41 L12 33 L13 22 L24 20 L30 10 L41 13 Z"/>
+        <circle cx="50" cy="31" r="3.5" fill="currentColor" stroke="none"/>
+        <line x1="50" y1="44" x2="50" y2="70" stroke-width="8"/>
+      </svg>
+    </button>
+  </div>
+  <input id="emId" type="hidden"/>
+  <div id="emInfoBox" class="subbox hidden" style="margin-bottom:12px">
+    <h4>Account Info &amp; Usage</h4>
+    <div style="font-size:12.5px;color:var(--mut);margin-bottom:6px">Created: <b id="emCreatedTxt" style="color:var(--txt)">—</b></div>
+    <div style="font-size:12.5px;color:var(--mut);margin-bottom:8px">Account Age: <span id="emAgePill" class="pill ok">—</span></div>
+    <div id="emUsageTxt" style="font-size:12px;color:var(--mut);line-height:1.5"></div>
+  </div>
   <div class="field"><label>Plan</label><select id="emPlan" onchange="togglePlanDur('em')"><option value="FREE">FREE</option><option value="PRO_MONTHLY">PRO_MONTHLY</option><option value="PRO_YEARLY">PRO_YEARLY</option><option value="SELF_HOSTED">SELF_HOSTED</option></select></div>
   <div id="emDurBox" class="field hidden"><label id="emDurLabel">Number of Months</label><input id="emDur" type="number" min="1" value="1"/></div>
   <div class="pairgrid">
@@ -563,8 +579,50 @@ async function toggleTicket(id,st){await api('/api/v1/admin/support/'+id,{method
 function renderCrashes(){
   crashBody.innerHTML=crashes.map(c=>'<tr><td><b>'+c.id+'</b></td><td>'+c.appVersion+' ('+c.platform+')</td><td>'+c.continentCode+'</td><td>'+c.summary+'</td></tr>').join('')||'<tr><td colspan="4" style="color:var(--mut)">No anonymous crash reports.</td></tr>';
 }
+let emAgeTimer=null, emCurrentCreated=0;
+function formatAccountAge(createdMs){
+  if(!createdMs||createdMs<=0)return '—';
+  const now=new Date(), start=new Date(createdMs);
+  if(now<=start)return '0s';
+  let y=now.getFullYear()-start.getFullYear();
+  let m=now.getMonth()-start.getMonth();
+  let d=now.getDate()-start.getDate();
+  let h=now.getHours()-start.getHours();
+  let min=now.getMinutes()-start.getMinutes();
+  let s=now.getSeconds()-start.getSeconds();
+  if(s<0){s+=60;min--;}
+  if(min<0){min+=60;h--;}
+  if(h<0){h+=24;d--;}
+  if(d<0){const prevDays=new Date(now.getFullYear(),now.getMonth(),0).getDate();d+=prevDays;m--;}
+  if(m<0){m+=12;y--;}
+  if(y>0)return y+'y '+m+'mo '+d+'d';
+  if(m>0)return m+'mo '+d+'d';
+  if(d>0)return d+'d '+h+'h';
+  if(h>0)return h+'h '+min+'m '+s+'s';
+  if(min>0)return min+'m '+s+'s';
+  return s+'s';
+}
+function updateEditInfoBox(){
+  if(!emCurrentCreated)return;
+  emAgePill.textContent=formatAccountAge(emCurrentCreated);
+}
+function toggleEditInfo(){
+  const show=emInfoBox.classList.toggle('hidden');
+  if(!show){
+    updateEditInfoBox();
+    if(emAgeTimer)clearInterval(emAgeTimer);
+    emAgeTimer=setInterval(updateEditInfoBox,1000);
+  }else if(emAgeTimer){clearInterval(emAgeTimer);emAgeTimer=null;}
+}
 function openEdit(id){
   const a=snap.accounts.find(x=>x.tenantId===id);if(!a)return;
+  if(emAgeTimer){clearInterval(emAgeTimer);emAgeTimer=null;}
+  emInfoBox.classList.add('hidden');
+  emCurrentCreated=a.createdAtUtc||0;
+  emCreatedTxt.textContent=emCurrentCreated?new Date(emCurrentCreated).toLocaleString():'—';
+  const maxMb=a.effectiveLimits.maxStorageBytes?mb(a.effectiveLimits.maxStorageBytes):'—';
+  const pct=a.effectiveLimits.maxStorageBytes?Math.round(100*a.storageUsedBytes/a.effectiveLimits.maxStorageBytes):0;
+  emUsageTxt.innerHTML='Storage: <b>'+mb(a.storageUsedBytes)+' / '+maxMb+'</b> ('+pct+'%) &bull; Links: <b>'+a.activeLinksCount+'/'+a.effectiveLimits.maxRequestLinks+'</b><br/>Commissions: <b>'+a.totalCommissionsCount+'</b> &bull; Messages: <b>'+a.totalMessagesCount+'</b> &bull; 2FA: <b>'+(a.alwaysRequireLogin2fa?'Required':'Default')+'</b>';
   emId.value=id;emTitle.textContent='Edit '+a.email;emPlan.value=a.planTier;emDur.value=1;togglePlanDur('em');
   emSto.value=a.customOverrides.maxStorageBytes?Math.round(a.customOverrides.maxStorageBytes/(1024*1024)):'';
   emLinks.value=a.customOverrides.maxRequestLinks??'';emComm.value=a.customOverrides.maxCommissionsPerLink??'';
@@ -638,7 +696,10 @@ async function sendCampaign(){
   const d=await r.json().catch(()=>({}));
   mlStatus.textContent=r.ok?('Queued email to '+d.sentCount+' recipient(s)!'):(d.error||'Send failed');
 }
-function closeModal(id){document.getElementById(id).classList.add('hidden');}
+function closeModal(id){
+  if(id==='editModal'&&emAgeTimer){clearInterval(emAgeTimer);emAgeTimer=null;}
+  document.getElementById(id).classList.add('hidden');
+}
 loadAll();
 </script>
 </body>
