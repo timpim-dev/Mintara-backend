@@ -230,6 +230,7 @@ internal fun Route.registerAdminDashboardRoutes(
     store: TenantIsolatedStore,
     config: BackendConfig,
     twoFactor: EmailTwoFactorManager,
+    mailer: TransactionalEmailSender? = null,
 ) {
     get("/") {
         if (!isAllowedAdminHost(call, config)) {
@@ -243,7 +244,8 @@ internal fun Route.registerAdminDashboardRoutes(
     }
 
     registerAdminAuthEndpoints(store, config, twoFactor)
-    registerAdminManagementEndpoints(store, config, twoFactor)
+    registerAdminManagementEndpoints(store, config, twoFactor, mailer)
+    registerAdminMailingAndCampaignRoutes(store, config, mailer)
 }
 
 private fun Route.registerAdminAuthEndpoints(
@@ -315,6 +317,7 @@ private fun Route.registerAdminManagementEndpoints(
     store: TenantIsolatedStore,
     config: BackendConfig,
     twoFactor: EmailTwoFactorManager,
+    mailer: TransactionalEmailSender? = null,
 ) {
     get("/api/v1/admin/overview") {
         if (!isAdminAuthenticated(call, config, store)) {
@@ -349,6 +352,13 @@ private fun Route.registerAdminManagementEndpoints(
         }
         val tenantId = store.createAccountOnly(email, req.password, req.region.ifBlank { "EU" }, req.planTier)
             ?: return@post call.respond(HttpStatusCode.Conflict, mapOf("error" to "Account already exists"))
+        if (req.planTier != PlanTier.FREE) {
+            store.accountsByTenant[tenantId]?.let { acc ->
+                applySubscriptionDuration(acc, req.planTier, req.durationCount)
+                store.persistState()
+                sendSubscriptionLifecycleEmail(mailer, acc, SubscriptionEmailEvent.ACTIVATED, "https://${config.adminDomain}")
+            }
+        }
         val summary = store.getAccountSummary(tenantId)
             ?: return@post call.respond(HttpStatusCode.InternalServerError, mapOf("error" to "Account creation failed"))
         call.respond(HttpStatusCode.Created, summary)
@@ -360,8 +370,19 @@ private fun Route.registerAdminManagementEndpoints(
         }
         val tenantId = call.parameters["tenantId"].orEmpty()
         val req = call.receive<AdminUpdateAccountRequest>()
+        val prevPlan = store.accountsByTenant[tenantId]?.planTier
         val updated = store.adminUpdateAccount(tenantId, req)
             ?: return@patch call.respond(HttpStatusCode.NotFound, mapOf("error" to "Account not found"))
+        val acc = store.accountsByTenant[tenantId]
+        val planUpdated = req.planTier != null && (req.planTier != prevPlan || req.durationCount != null)
+        if (acc != null && planUpdated) {
+            val event = when {
+                req.planTier == PlanTier.FREE && prevPlan != PlanTier.FREE -> SubscriptionEmailEvent.CANCELLED
+                req.planTier == prevPlan -> SubscriptionEmailEvent.RENEWED
+                else -> SubscriptionEmailEvent.ACTIVATED
+            }
+            sendSubscriptionLifecycleEmail(mailer, acc, event, "https://${config.adminDomain}")
+        }
         call.respond(HttpStatusCode.OK, updated)
     }
 

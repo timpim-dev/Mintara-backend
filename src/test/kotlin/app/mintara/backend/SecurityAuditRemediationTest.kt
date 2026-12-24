@@ -304,4 +304,83 @@ class SecurityAuditRemediationTest {
         assertEquals(null, store.findSubmissionForTenant(session.tenantId, "web-${sub.submissionId}"))
         assertEquals(null, store.buildTrackState(trackToken))
     }
+
+    @Test
+    fun mailingListsSubscriptionDurationAndBrandedEmailAssetsWork() = testApplication {
+        val store = TenantIsolatedStore()
+        val s1 = store.registerAccount("alpha@example.com", "StrongPass123!", "EU")!!
+        val s2 = store.registerAccount("beta@example.com", "StrongPass123!", "NA")!!
+
+        // Subscription duration calculation + renewal reminder & expiry
+        store.adminUpdateAccount(s1.tenantId, AdminUpdateAccountRequest(planTier = PlanTier.PRO_MONTHLY, durationCount = 3))
+        val a1 = store.getAccountSummary(s1.tenantId)!!
+        assertEquals(PlanTier.PRO_MONTHLY, a1.planTier)
+        assertEquals("3 months", a1.subscriptionDurationLabel)
+        assertNotNull(a1.subscriptionExpiresAtUtc)
+
+        store.adminUpdateAccount(s2.tenantId, AdminUpdateAccountRequest(planTier = PlanTier.SELF_HOSTED))
+        val a2 = store.getAccountSummary(s2.tenantId)!!
+        assertEquals(PlanTier.SELF_HOSTED, a2.planTier)
+        assertEquals(null, a2.subscriptionExpiresAtUtc)
+
+        val sentEmails = mutableListOf<Triple<String, String, String>>()
+        val fakeMailer = object : TransactionalEmailSender {
+            override fun sendEmail(toEmail: String, subject: String, textBody: String, htmlBody: String?) {
+                sentEmails.add(Triple(toEmail, subject, htmlBody.orEmpty()))
+            }
+        }
+
+        // Trigger 3-day upcoming renewal reminder
+        val exp = a1.subscriptionExpiresAtUtc!!
+        val oneDayBefore = exp - 24L * 60 * 60 * 1000
+        val reminderActions = store.processSubscriptionRenewals(fakeMailer, "https://cloud-minitra.felixx.dev", nowUtc = oneDayBefore)
+        assertEquals(1, reminderActions)
+        assertTrue(
+            sentEmails.any {
+                it.first == "alpha@example.com" &&
+                    it.second.contains("Upcoming Renewal") &&
+                    it.third.contains("mintara-logo.png") &&
+                    it.third.contains("email-bg.png")
+            },
+        )
+
+        // Trigger expiry downgrade
+        val expiredActions = store.processSubscriptionRenewals(fakeMailer, "https://cloud-minitra.felixx.dev", nowUtc = exp + 1_000L)
+        assertEquals(1, expiredActions)
+        assertEquals(PlanTier.FREE, store.getAccountSummary(s1.tenantId)!!.planTier)
+        assertTrue(sentEmails.any { it.first == "alpha@example.com" && it.second.contains("Ended") })
+
+        // Auto & custom mailing lists
+        val customReq = MailingListUpsertRequest(
+            name = "beta-tester",
+            description = "Testers",
+            memberEmails = listOf("alpha@example.com", "BETA@EXAMPLE.COM"),
+        )
+        val custom = store.upsertCustomMailingList(null, customReq)
+        val allLists = store.listAllMailingLists()
+        assertTrue(allLists.any { it.id == "auto-all" && it.memberCount == 2 })
+        assertTrue(allLists.any { it.id == "auto-self-hosted" && it.memberCount == 1 })
+        assertTrue(allLists.any { it.id == custom.id && it.name == "beta-tester" && it.memberCount == 2 })
+        val campReq = AdminCampaignSendRequest(
+            targetMode = "LISTS",
+            listIds = listOf(custom.id),
+            subject = "Hi",
+            headline = "Hi",
+            bodyText = "Test",
+        )
+        val resolved = store.resolveCampaignRecipients(campReq)
+        assertEquals(listOf("alpha@example.com", "beta@example.com"), resolved)
+        assertTrue(store.deleteCustomMailingList(custom.id))
+
+        application {
+            configureMintaraBackend(
+                config = BackendConfig(jwtSecret = testSecret, webhookSigningSecret = null),
+                store = store,
+            )
+        }
+        val logoResp = client.get("/mintara-logo.png")
+        val bgResp = client.get("/email-bg.png")
+        assertEquals(HttpStatusCode.OK, logoResp.status)
+        assertEquals(HttpStatusCode.OK, bgResp.status)
+    }
 }

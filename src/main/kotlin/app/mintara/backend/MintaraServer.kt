@@ -236,6 +236,7 @@ class TenantIsolatedStore internal constructor(
     internal val webSubmissionsByTrackHash = ConcurrentHashMap<String, StoredWebSubmission>()
     internal val webChatBySubmission = ConcurrentHashMap<String, MutableList<StoredWebChatMessage>>()
     internal val uploadedFilesById = ConcurrentHashMap<String, StoredUploadRecord>()
+    internal val mailingListsById = ConcurrentHashMap<String, StoredMailingList>()
 
     init {
         persistenceBackend?.load()?.let { snap ->
@@ -273,6 +274,7 @@ class TenantIsolatedStore internal constructor(
             crashReports.addAll(snap.crashReports)
             encryptedBackupsByTenant.putAll(snap.encryptedBackups)
             snap.uploadedFiles.forEach { up -> uploadedFilesById[up.id] = up }
+            snap.mailingLists.forEach { list -> mailingListsById[list.id] = list }
             runRetentionCleanup(now)
         }
     }
@@ -299,6 +301,7 @@ class TenantIsolatedStore internal constructor(
                 crashReports = synchronized(crashReports) { crashReports.toList() },
                 encryptedBackups = encryptedBackupsByTenant.toMap(),
                 uploadedFiles = uploadedFilesById.values.toList(),
+                mailingLists = mailingListsById.values.toList(),
             ),
         )
     }
@@ -403,6 +406,8 @@ class TenantIsolatedStore internal constructor(
             effectiveLimits = acc.effectiveLimits(globalSettings),
             emailVerified = acc.emailVerified,
             alwaysRequireLogin2fa = acc.alwaysRequireLogin2fa,
+            subscriptionExpiresAtUtc = acc.subscriptionExpiresAtUtc,
+            subscriptionDurationLabel = acc.subscriptionDurationLabel,
         )
     }
 
@@ -641,7 +646,13 @@ class TenantIsolatedStore internal constructor(
 
     fun adminUpdateAccount(tenantId: String, req: AdminUpdateAccountRequest): AccountSummaryView? {
         val acc = accountsByTenant[tenantId] ?: return null
-        req.planTier?.let { acc.planTier = it }
+        val prevPlan = acc.planTier
+        req.planTier?.let { newPlan ->
+            acc.planTier = newPlan
+            if (newPlan != prevPlan || req.durationCount != null) {
+                applySubscriptionDuration(acc, newPlan, req.durationCount)
+            }
+        }
         req.suspended?.let { acc.suspended = it }
         acc.customOverrides = if (req.clearCustomOverrides) {
             CustomAccountOverrides()
@@ -916,7 +927,7 @@ fun Application.configureMintaraBackend(
         registerPublicAccountAndSupportRoutes(store, config, twoFactorManager, transactionalMailer, authRateLimiter, publicRateLimiter)
         registerFeatureQuotaRoutes(store)
         registerCommissionTrackingRoutes(store)
-        registerAdminDashboardRoutes(store, config, twoFactorManager)
+        registerAdminDashboardRoutes(store, config, twoFactorManager, transactionalMailer)
         registerSyncRoutes(store)
         registerPublicLinkRoutes(store, config, transactionalMailer, publicRateLimiter, malwareScanner)
         registerWebhookRoutes(webhookVerifier)
@@ -1238,7 +1249,15 @@ fun main(args: Array<String>) {
         Thread(r, "mintara-retention-cleanup").apply { isDaemon = true }
     }
     retentionScheduler.scheduleAtFixedRate(
-        { runCatching { persistentStore.runRetentionCleanup() } },
+        {
+            runCatching { persistentStore.runRetentionCleanup() }
+            runCatching {
+                persistentStore.processSubscriptionRenewals(
+                    mailer = config.smtpConfig?.let { SmtpEmailOtpSender(it) },
+                    assetBaseUrl = "https://${config.adminDomain}",
+                )
+            }
+        },
         1L,
         1L,
         TimeUnit.HOURS,

@@ -7,7 +7,7 @@ import io.ktor.server.request.header
 import io.ktor.server.request.receive
 import io.ktor.server.response.header
 import io.ktor.server.response.respond
-import io.ktor.server.response.header
+import io.ktor.server.response.respondBytes
 import io.ktor.server.response.respondText
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
@@ -165,6 +165,15 @@ private fun Route.registerPublicHtmlPages() {
     get("/account/delete") { respondPortalHtml(call, PublicPortalPagesHtml.renderAccountDelete()) }
     get("/account/recover") { respondPortalHtml(call, PublicPortalPagesHtml.renderAccountRecover()) }
     get("/support") { respondPortalHtml(call, PublicPortalPagesHtml.renderSupport()) }
+    get("/mintara-logo.png") { respondClasspathPng(call, "/public/mintara-logo.png") }
+    get("/email-bg.png") { respondClasspathPng(call, "/public/email-bg.png") }
+}
+
+private suspend fun respondClasspathPng(call: ApplicationCall, resourcePath: String) {
+    val bytes = PublicPortalPagesHtml::class.java.getResourceAsStream(resourcePath)?.use { it.readBytes() }
+        ?: return call.respond(HttpStatusCode.NotFound)
+    call.response.header("Cache-Control", "public, max-age=86400")
+    call.respondBytes(bytes, ContentType.Image.PNG)
 }
 
 private fun Route.registerAccountRecoveryAndDeleteRoutes(

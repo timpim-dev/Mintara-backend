@@ -122,6 +122,7 @@
     <div class="sgroup">
       <div class="slabel">Operations</div>
       <button class="navbtn" data-sec="secSupport" onclick="nav('secSupport',this)">Support Inbox <span class="badge" id="bSup">0</span></button>
+      <button class="navbtn" data-sec="secMailer" onclick="nav('secMailer',this)">Mailing &amp; Mailer <span class="badge" id="bLists">0</span></button>
       <button class="navbtn" data-sec="secTelemetry" onclick="nav('secTelemetry',this)">Crash Telemetry <span class="badge" id="bCrash">0</span></button>
       <button class="navbtn" data-sec="secMap" onclick="nav('secMap',this)">Usage Map</button>
     </div>
@@ -195,7 +196,7 @@
           </div>
           <div style="overflow-x:auto">
             <table>
-              <thead><tr><th>Account</th><th>Plan</th><th>Storage</th><th>Links &amp; Orders</th><th>Features</th><th>Action</th></tr></thead>
+              <thead><tr><th>Account</th><th>Plan</th><th>Next Renewal</th><th>Storage</th><th>Links &amp; Orders</th><th>Features</th><th>Action</th></tr></thead>
               <tbody id="accBody"></tbody>
             </table>
           </div>
@@ -210,6 +211,56 @@
             <thead><tr><th>ID</th><th>From</th><th>Subject &amp; Message</th><th>Status</th><th>Action</th></tr></thead>
             <tbody id="supBody"></tbody>
           </table>
+        </div>
+      </section>
+
+      <section id="secMailer" class="secpane hidden">
+        <div class="split2">
+          <div class="card">
+            <div class="row" style="justify-content:space-between;margin-bottom:10px">
+              <div><h3>Mailing Lists</h3><div style="color:var(--mut);font-size:12.5px">Auto tier lists + custom lists (e.g. beta-tester)</div></div>
+              <button class="btn" onclick="openListModal()">+ New List</button>
+            </div>
+            <div id="listsContainer"></div>
+          </div>
+          <div class="card">
+            <h3>Send Styled Mintara Email</h3>
+            <p style="margin:0 0 10px;color:var(--mut);font-size:12.5px">Uses the Mintara Scallop + Pill branded email template</p>
+            <div class="field">
+              <label>Recipients Mode</label>
+              <select id="mlMode" onchange="toggleMailerMode()">
+                <option value="ALL">Everyone (All Active Users)</option>
+                <option value="LISTS">Selected Mailing Lists</option>
+                <option value="ACCOUNTS">Individual Accounts</option>
+              </select>
+            </div>
+            <div id="mlListsBox" class="field hidden">
+              <label>Choose Mailing Lists</label>
+              <div id="mlListChecks" class="chkrow" style="flex-wrap:wrap;gap:8px"></div>
+            </div>
+            <div id="mlAccountsBox" class="field hidden">
+              <label>Choose Accounts</label>
+              <div id="mlAccChecks" class="chkrow" style="flex-wrap:wrap;gap:8px;max-height:130px;overflow-y:auto"></div>
+            </div>
+            <div class="pairgrid">
+              <div class="field"><label>Subject</label><input id="mlSubject" placeholder="Mintara Beta Update"/></div>
+              <div class="field"><label>Hero Accent</label><select id="mlAccent"><option value="LIME">Lime Forest</option><option value="PLUM">Plum</option><option value="BLUE">Ocean Blue</option><option value="RUST">Warm Rust</option></select></div>
+            </div>
+            <div class="pairgrid">
+              <div class="field"><label>Badge Pill</label><input id="mlBadge" value="MINTARA UPDATE"/></div>
+              <div class="field"><label>Headline</label><input id="mlHeadline" placeholder="New in Mintara"/></div>
+            </div>
+            <div class="field"><label>Subtitle (optional)</label><input id="mlSubtitle" placeholder="Quick summary shown under headline"/></div>
+            <div class="field"><label>Message Body</label><textarea id="mlBody" style="width:100%;min-height:100px;padding:10px;border-radius:12px;border:1.5px solid #353b2c;background:var(--surf2);color:var(--txt);font:inherit" placeholder="Write your message..."></textarea></div>
+            <div class="pairgrid">
+              <div class="field"><label>CTA Button Label (optional)</label><input id="mlCtaLabel" placeholder="Open Mintara"/></div>
+              <div class="field"><label>CTA Button URL (optional)</label><input id="mlCtaUrl" placeholder="https://..."/></div>
+            </div>
+            <div class="row" style="justify-content:space-between;margin-top:8px">
+              <span id="mlStatus" class="okmsg"></span>
+              <button class="btn" onclick="sendCampaign()">Send Campaign Email</button>
+            </div>
+          </div>
         </div>
       </section>
 
@@ -296,7 +347,8 @@
 
 <div id="editModal" class="modal-bg hidden"><div class="modal">
   <h3 id="emTitle" style="margin-top:0">Edit Account</h3><input id="emId" type="hidden"/>
-  <div class="field"><label>Plan</label><select id="emPlan"><option value="FREE">FREE</option><option value="PRO_MONTHLY">PRO_MONTHLY</option><option value="PRO_YEARLY">PRO_YEARLY</option><option value="SELF_HOSTED">SELF_HOSTED</option></select></div>
+  <div class="field"><label>Plan</label><select id="emPlan" onchange="togglePlanDur('em')"><option value="FREE">FREE</option><option value="PRO_MONTHLY">PRO_MONTHLY</option><option value="PRO_YEARLY">PRO_YEARLY</option><option value="SELF_HOSTED">SELF_HOSTED</option></select></div>
+  <div id="emDurBox" class="field hidden"><label id="emDurLabel">Number of Months</label><input id="emDur" type="number" min="1" value="1"/></div>
   <div class="pairgrid">
     <div class="field"><label>Storage (MB)</label><input id="emSto" type="number"/></div>
     <div class="field"><label>Request Links</label><input id="emLinks" type="number"/></div>
@@ -330,9 +382,10 @@
   <div class="field"><label>Email</label><input id="caEmail" type="email"/></div>
   <div class="field"><label>Temporary Password (8+ chars)</label><input id="caPass" type="password"/></div>
   <div class="pairgrid">
-    <div class="field"><label>Plan</label><select id="caPlan"><option value="FREE">FREE</option><option value="PRO_MONTHLY">PRO_MONTHLY</option><option value="PRO_YEARLY">PRO_YEARLY</option><option value="SELF_HOSTED">SELF_HOSTED</option></select></div>
+    <div class="field"><label>Plan</label><select id="caPlan" onchange="togglePlanDur('ca')"><option value="FREE">FREE</option><option value="PRO_MONTHLY">PRO_MONTHLY</option><option value="PRO_YEARLY">PRO_YEARLY</option><option value="SELF_HOSTED">SELF_HOSTED</option></select></div>
     <div class="field"><label>Continent / Region</label><select id="caRegion"><option value="EU">EU</option><option value="NA">NA</option><option value="AS">AS</option><option value="SA">SA</option><option value="AF">AF</option><option value="OC">OC</option></select></div>
   </div>
+  <div id="caDurBox" class="field hidden"><label id="caDurLabel">Number of Months</label><input id="caDur" type="number" min="1" value="1"/></div>
   <div id="caErr" class="err"></div>
   <div class="row" style="justify-content:flex-end;margin-top:12px">
     <button class="btn sec" onclick="closeModal('createModal')">Cancel</button>
@@ -340,8 +393,20 @@
   </div>
 </div></div>
 
+<div id="listModal" class="modal-bg hidden"><div class="modal">
+  <h3 id="lmTitle" style="margin-top:0">Custom Mailing List</h3><input id="lmId" type="hidden"/>
+  <div class="field"><label>List Name</label><input id="lmName" placeholder="e.g. beta-tester"/></div>
+  <div class="field"><label>Description</label><input id="lmDesc" placeholder="Closed Alpha &amp; Beta testers"/></div>
+  <div class="field"><label>Member Emails (comma or newline separated)</label><textarea id="lmEmails" style="width:100%;min-height:100px;padding:10px;border-radius:12px;border:1.5px solid #353b2c;background:var(--surf2);color:var(--txt);font:inherit" placeholder="user1@example.com, user2@example.com"></textarea></div>
+  <div id="lmErr" class="err"></div>
+  <div class="row" style="justify-content:flex-end;margin-top:12px">
+    <button class="btn sec" onclick="closeModal('listModal')">Cancel</button>
+    <button class="btn" onclick="saveList()">Save List</button>
+  </div>
+</div></div>
+
 <script>
-let chId='', snap=null, tickets=[], crashes=[];
+let chId='', snap=null, tickets=[], crashes=[], mailingLists=[];
 const SK='mintara_admin_sess';
 const mb = b => (b/(1024*1024)).toFixed(1)+' MB';
 function getSess(){try{return localStorage.getItem(SK)||'';}catch{return '';}}
@@ -404,6 +469,7 @@ async function loadAll(){
   loginView.classList.add('hidden');dashView.classList.remove('hidden');
   const sr=await api('/api/v1/admin/support'); tickets=sr.ok?await sr.json():[];
   const cr=await api('/api/v1/admin/telemetry/crashes'); crashes=cr.ok?await cr.json():[];
+  const ml=await api('/api/v1/admin/mailing-lists'); mailingLists=ml.ok?await ml.json():[];
   const id=snap.officialIdentity;
   tagPill.textContent=id.officialVerified?('OFFICIAL • '+id.recognizableTag64):('EDITION: '+id.edition);
   tagPill.className=id.officialVerified?'pill ok':'pill';
@@ -416,8 +482,9 @@ async function loadAll(){
   const openSup=tickets.filter(t=>t.status==='OPEN').length;
   kSup.textContent=openSup; bSup.textContent=openSup;
   kSto.textContent=mb(snap.totalStorageUsedBytes); kCrash.textContent=crashes.length+' crash reports'; bCrash.textContent=crashes.length;
+  bLists.textContent=mailingLists.length;
   popGs(snap.globalSettings);
-  renderChart(); renderMaps(); renderAccounts(); renderSupport(); renderCrashes();
+  renderChart(); renderMaps(); renderAccounts(); renderSupport(); renderCrashes(); renderMailer();
 }
 function renderChart(){
   const items=(snap.accounts||[]).slice(0,12);
@@ -434,16 +501,34 @@ function renderMaps(){
   const html=(snap.regionUsageMap||[]).map(r=>'<div class="region '+(r.accounts>0?'hot':'')+'"><b>'+r.region+'</b><div style="font-size:12px;color:var(--mut);margin-top:4px">'+r.accounts+' acc • '+mb(r.storageUsedBytes)+'</div></div>').join('');
   regionGrid.innerHTML=html; regionGridFull.innerHTML=html;
 }
+function formatRenewal(a){
+  if(a.planTier==='SELF_HOSTED')return '<span class="pill ok">Self-Hosted</span>';
+  if(!a.subscriptionExpiresAtUtc)return '<span style="color:var(--mut)">—</span>';
+  const diff=a.subscriptionExpiresAtUtc-Date.now();
+  if(diff<=0)return '<span class="pill">Expired</span>';
+  const hrs=Math.floor(diff/3600000), days=Math.floor(hrs/24), remH=hrs%24;
+  const txt=days>=30?(Math.floor(days/30)+'mo '+(days%30)+'d'):days>0?(days+'d '+remH+'h'):(remH+'h');
+  return '<span class="pill ok">in '+txt+'</span>'+(a.subscriptionDurationLabel?'<div style="font-size:11px;color:var(--mut);margin-top:3px">'+a.subscriptionDurationLabel+'</div>':'');
+}
+function togglePlanDur(prefix){
+  const plan=document.getElementById(prefix+'Plan').value;
+  const box=document.getElementById(prefix+'DurBox');
+  const lbl=document.getElementById(prefix+'DurLabel');
+  if(plan==='PRO_MONTHLY'){box.classList.remove('hidden');lbl.textContent='Number of Months';}
+  else if(plan==='PRO_YEARLY'){box.classList.remove('hidden');lbl.textContent='Number of Years';}
+  else{box.classList.add('hidden');}
+}
 function renderAccounts(){
   const q=(search.value||'').toLowerCase();
   const rows=(snap.accounts||[]).filter(a=>a.email.toLowerCase().includes(q)||a.region.toLowerCase().includes(q));
   accBody.innerHTML=rows.map(a=>'<tr><td><b>'+a.email+'</b><div style="font-size:11px;color:var(--mut)">'+a.region+(a.suspended?' • SUSPENDED':'')+'</div></td>'+
     '<td><span class="pill '+(a.planTier==='FREE'?'':'ok')+'">'+a.planTier+'</span></td>'+
+    '<td>'+formatRenewal(a)+'</td>'+
     '<td>'+mb(a.storageUsedBytes)+' / '+mb(a.effectiveLimits.maxStorageBytes)+'</td>'+
     '<td>'+a.activeLinksCount+'/'+a.effectiveLimits.maxRequestLinks+' links • '+a.totalCommissionsCount+' comm</td>'+
     '<td>'+a.effectiveLimits.maxMessageChars+'ch • AI:'+(a.effectiveLimits.aiTradeEstimationEnabled?'ON':'OFF')+'</td>'+
     '<td><div class="row" style="gap:6px"><button class="btn sec" style="height:32px;padding:0 12px" onclick="openEdit(\''+a.tenantId+'\')">Edit</button>'+
-    '<button class="btn sec" style="height:32px;padding:0 12px" onclick="quickSuspend(\''+a.tenantId+'\','+(!a.suspended)+')">'+(a.suspended?'Unsuspend':'Suspend')+'</button></div></td></tr>').join('')||'<tr><td colspan="6" style="color:var(--mut)">No accounts.</td></tr>';
+    '<button class="btn sec" style="height:32px;padding:0 12px" onclick="quickSuspend(\''+a.tenantId+'\','+(!a.suspended)+')">'+(a.suspended?'Unsuspend':'Suspend')+'</button></div></td></tr>').join('')||'<tr><td colspan="7" style="color:var(--mut)">No accounts.</td></tr>';
 }
 async function quickSuspend(id,susp){
   await api('/api/v1/admin/accounts/'+id,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({suspended:susp})});
@@ -476,7 +561,7 @@ function renderCrashes(){
 }
 function openEdit(id){
   const a=snap.accounts.find(x=>x.tenantId===id);if(!a)return;
-  emId.value=id;emTitle.textContent='Edit '+a.email;emPlan.value=a.planTier;
+  emId.value=id;emTitle.textContent='Edit '+a.email;emPlan.value=a.planTier;emDur.value=1;togglePlanDur('em');
   emSto.value=a.customOverrides.maxStorageBytes?Math.round(a.customOverrides.maxStorageBytes/(1024*1024)):'';
   emLinks.value=a.customOverrides.maxRequestLinks??'';emComm.value=a.customOverrides.maxCommissionsPerLink??'';
   emChars.value=a.customOverrides.maxMessageChars??'';emAi.checked=a.effectiveLimits.aiTradeEstimationEnabled;
@@ -485,15 +570,55 @@ function openEdit(id){
 }
 async function saveEdit(reset){
   const n=el=>el.value?Number(el.value):null;
-  const body=reset?{planTier:emPlan.value,suspended:emSusp.checked,clearCustomOverrides:true}:{planTier:emPlan.value,suspended:emSusp.checked,customStorageMb:n(emSto),customMaxLinks:n(emLinks),customMaxCommissionsPerLink:n(emComm),customMaxMessageChars:n(emChars),customAiTradeEstimation:emAi.checked,customCommissionImages:emImg.checked};
+  const dur=(emPlan.value==='PRO_MONTHLY'||emPlan.value==='PRO_YEARLY')?Math.max(1,Number(emDur.value||1)):null;
+  const body=reset?{planTier:emPlan.value,durationCount:dur,suspended:emSusp.checked,clearCustomOverrides:true}:{planTier:emPlan.value,durationCount:dur,suspended:emSusp.checked,customStorageMb:n(emSto),customMaxLinks:n(emLinks),customMaxCommissionsPerLink:n(emComm),customMaxMessageChars:n(emChars),customAiTradeEstimation:emAi.checked,customCommissionImages:emImg.checked};
   await api('/api/v1/admin/accounts/'+emId.value,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
   closeModal('editModal');loadAll();
 }
-function openCreate(){caErr.textContent='';createModal.classList.remove('hidden');}
+function openCreate(){caErr.textContent='';caDur.value=1;togglePlanDur('ca');createModal.classList.remove('hidden');}
 async function createAccount(){
-  const r=await api('/api/v1/admin/accounts',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:caEmail.value,password:caPass.value,planTier:caPlan.value,region:caRegion.value})});
+  const dur=(caPlan.value==='PRO_MONTHLY'||caPlan.value==='PRO_YEARLY')?Math.max(1,Number(caDur.value||1)):null;
+  const r=await api('/api/v1/admin/accounts',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:caEmail.value,password:caPass.value,planTier:caPlan.value,region:caRegion.value,durationCount:dur})});
   if(!r.ok){const e=await r.json().catch(()=>({}));caErr.textContent=e.error||'Failed';return;}
   closeModal('createModal');loadAll();
+}
+function renderMailer(){
+  listsContainer.innerHTML=mailingLists.map(l=>'<div class="subbox" style="margin-bottom:8px"><div class="row" style="justify-content:space-between"><div><b>'+l.name+'</b> <span class="pill '+(l.isAuto?'':'ok')+'">'+(l.isAuto?'AUTO':'CUSTOM')+'</span> <span class="pill">'+l.memberCount+' members</span><div style="font-size:12px;color:var(--mut);margin-top:4px">'+l.description+'</div></div>'+(l.isAuto?'':'<div class="row" style="gap:6px"><button class="btn sec" style="height:30px;padding:0 10px" onclick="openListModal(\''+l.id+'\')">Edit</button><button class="btn sec" style="height:30px;padding:0 10px" onclick="delList(\''+l.id+'\')">Del</button></div>')+'</div></div>').join('')||'<div style="color:var(--mut)">No lists.</div>';
+  mlListChecks.innerHTML=mailingLists.map(l=>'<label><input type="checkbox" name="mlList" value="'+l.id+'"/> '+l.name+' ('+l.memberCount+')</label>').join('');
+  mlAccChecks.innerHTML=(snap&&snap.accounts?snap.accounts:[]).map(a=>'<label><input type="checkbox" name="mlAcc" value="'+a.email+'"/> '+a.email+'</label>').join('');
+}
+function toggleMailerMode(){
+  const m=mlMode.value;
+  mlListsBox.classList.toggle('hidden',m!=='LISTS');
+  mlAccountsBox.classList.toggle('hidden',m!=='ACCOUNTS');
+}
+function openListModal(id){
+  lmErr.textContent='';
+  const ex=id?mailingLists.find(x=>x.id===id):null;
+  lmId.value=ex?ex.id:''; lmTitle.textContent=ex?('Edit '+ex.name):'New Custom Mailing List';
+  lmName.value=ex?ex.name:''; lmDesc.value=ex?ex.description:''; lmEmails.value=ex?(ex.memberEmails||[]).join(', '):'';
+  listModal.classList.remove('hidden');
+}
+async function saveList(){
+  lmErr.textContent='';
+  const emails=lmEmails.value.split(/[\s,;]+/).map(x=>x.trim()).filter(Boolean);
+  const id=lmId.value;
+  const r=await api(id?('/api/v1/admin/mailing-lists/'+id):'/api/v1/admin/mailing-lists',{method:id?'PUT':'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:lmName.value,description:lmDesc.value,memberEmails:emails})});
+  if(!r.ok){const e=await r.json().catch(()=>({}));lmErr.textContent=e.error||'Failed';return;}
+  closeModal('listModal');loadAll();
+}
+async function delList(id){
+  if(!confirm('Delete this custom mailing list?'))return;
+  await api('/api/v1/admin/mailing-lists/'+id,{method:'DELETE'});
+  loadAll();
+}
+async function sendCampaign(){
+  mlStatus.textContent='Sending...';
+  const listIds=[...document.querySelectorAll('input[name="mlList"]:checked')].map(x=>x.value);
+  const accs=[...document.querySelectorAll('input[name="mlAcc"]:checked')].map(x=>x.value);
+  const r=await api('/api/v1/admin/mailer/send',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({targetMode:mlMode.value,listIds:listIds,accountEmails:accs,subject:mlSubject.value,heroAccent:mlAccent.value,badgeText:mlBadge.value,headline:mlHeadline.value,subtitle:mlSubtitle.value,bodyText:mlBody.value,ctaLabel:mlCtaLabel.value,ctaUrl:mlCtaUrl.value})});
+  const d=await r.json().catch(()=>({}));
+  mlStatus.textContent=r.ok?('Queued email to '+d.sentCount+' recipient(s)!'):(d.error||'Send failed');
 }
 function closeModal(id){document.getElementById(id).classList.add('hidden');}
 loadAll();

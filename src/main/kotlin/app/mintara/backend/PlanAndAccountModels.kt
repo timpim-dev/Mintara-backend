@@ -95,6 +95,8 @@ data class AccountSummaryView(
     val effectiveLimits: AccountQuotaLimits,
     val emailVerified: Boolean = true,
     val alwaysRequireLogin2fa: Boolean = false,
+    val subscriptionExpiresAtUtc: Long? = null,
+    val subscriptionDurationLabel: String? = null,
 )
 
 @Serializable
@@ -120,6 +122,8 @@ data class AuthSessionResponse(
     val storageUsedBytes: Long,
     val emailVerified: Boolean = true,
     val alwaysRequireLogin2fa: Boolean = false,
+    val subscriptionExpiresAtUtc: Long? = null,
+    val subscriptionDurationLabel: String? = null,
 )
 
 @Serializable
@@ -183,6 +187,7 @@ data class AdminUpdateAccountRequest(
     val customAiTradeEstimation: Boolean? = null,
     val customCommissionImages: Boolean? = null,
     val clearCustomOverrides: Boolean = false,
+    val durationCount: Int? = null,
 )
 
 @Serializable
@@ -224,6 +229,9 @@ internal data class StoredAccount(
     var customOverrides: CustomAccountOverrides = CustomAccountOverrides(),
     var emailVerified: Boolean = true,
     var alwaysRequireLogin2fa: Boolean = false,
+    var subscriptionExpiresAtUtc: Long? = null,
+    var subscriptionDurationLabel: String? = null,
+    var lastRenewalReminderSentForExpiryUtc: Long? = null,
 ) {
     fun effectiveLimits(settings: GlobalServerSettings = GlobalServerSettings()): AccountQuotaLimits =
         customOverrides.applyTo(settings.defaultsFor(planTier))

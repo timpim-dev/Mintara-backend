@@ -108,6 +108,54 @@ data class AdminCreateAccountRequest(
     val password: String,
     val region: String = "EU",
     val planTier: PlanTier = PlanTier.FREE,
+    val durationCount: Int? = null,
+)
+
+@Serializable
+data class StoredMailingList(
+    val id: String,
+    var name: String,
+    var description: String = "",
+    val memberEmails: MutableList<String> = mutableListOf(),
+    val createdAtUtc: Long,
+)
+
+@Serializable
+data class MailingListViewDto(
+    val id: String,
+    val name: String,
+    val description: String,
+    val isAuto: Boolean,
+    val memberEmails: List<String>,
+    val memberCount: Int,
+)
+
+@Serializable
+data class MailingListUpsertRequest(
+    val name: String,
+    val description: String = "",
+    val memberEmails: List<String> = emptyList(),
+)
+
+@Serializable
+data class AdminCampaignSendRequest(
+    val targetMode: String = "ALL",
+    val listIds: List<String> = emptyList(),
+    val accountEmails: List<String> = emptyList(),
+    val subject: String,
+    val badgeText: String = "MINTARA UPDATE",
+    val heroAccent: String = "LIME",
+    val headline: String,
+    val subtitle: String = "",
+    val bodyText: String,
+    val ctaLabel: String = "",
+    val ctaUrl: String = "",
+)
+
+@Serializable
+data class AdminCampaignSendResponse(
+    val sentCount: Int,
+    val recipientEmails: List<String>,
 )
 
 @Serializable
@@ -125,6 +173,9 @@ internal data class PersistedAccountRecord(
     val customOverrides: CustomAccountOverrides = CustomAccountOverrides(),
     val emailVerified: Boolean = true,
     val alwaysRequireLogin2fa: Boolean = false,
+    val subscriptionExpiresAtUtc: Long? = null,
+    val subscriptionDurationLabel: String? = null,
+    val lastRenewalReminderSentForExpiryUtc: Long? = null,
 ) {
     fun toStoredAccount(): StoredAccount = StoredAccount(
         tenantId = tenantId,
@@ -140,6 +191,9 @@ internal data class PersistedAccountRecord(
         customOverrides = customOverrides,
         emailVerified = emailVerified,
         alwaysRequireLogin2fa = alwaysRequireLogin2fa,
+        subscriptionExpiresAtUtc = subscriptionExpiresAtUtc,
+        subscriptionDurationLabel = subscriptionDurationLabel,
+        lastRenewalReminderSentForExpiryUtc = lastRenewalReminderSentForExpiryUtc,
     )
 
     companion object {
@@ -157,6 +211,9 @@ internal data class PersistedAccountRecord(
             customOverrides = acc.customOverrides,
             emailVerified = acc.emailVerified,
             alwaysRequireLogin2fa = acc.alwaysRequireLogin2fa,
+            subscriptionExpiresAtUtc = acc.subscriptionExpiresAtUtc,
+            subscriptionDurationLabel = acc.subscriptionDurationLabel,
+            lastRenewalReminderSentForExpiryUtc = acc.lastRenewalReminderSentForExpiryUtc,
         )
     }
 }
@@ -205,6 +262,7 @@ internal data class PersistedStoreSnapshot(
     val crashReports: List<AnonymousCrashRecord> = emptyList(),
     val encryptedBackups: Map<String, EncryptedBackupEnvelope> = emptyMap(),
     val uploadedFiles: List<StoredUploadRecord> = emptyList(),
+    val mailingLists: List<StoredMailingList> = emptyList(),
 )
 
 @Serializable
