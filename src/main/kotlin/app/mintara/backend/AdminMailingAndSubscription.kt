@@ -281,6 +281,7 @@ internal fun Route.registerAdminMailingAndCampaignRoutes(
     mailer: TransactionalEmailSender?,
 ) {
     registerMailingListCrudRoutes(store, config)
+    registerMailerPresetRoutes(store, config)
     registerMailerInboxRoutes(store, config)
     registerMailerSendRoute(store, config, mailer)
 }
@@ -419,16 +420,77 @@ private fun dispatchCampaignEmails(
     if (async) CompletableFuture.runAsync(task) else task.run()
 }
 
-private fun Route.registerMailerInboxRoutes(
+private fun Route.registerMailerPresetRoutes(
     store: TenantIsolatedStore,
     config: BackendConfig,
 ) {
+    fun ensureSeeded() {
+        if (!store.mailPresetsInitialized) {
+            builtInMailPresets().forEach { store.mailPresetsById[it.id] = it }
+            store.mailPresetsInitialized = true
+        }
+    }
+
     get("/api/v1/admin/mailer/presets") {
         if (!isAdminAuthenticated(call, config, store)) {
             return@get call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "Admin session required"))
         }
-        call.respond(HttpStatusCode.OK, builtInMailPresets())
+        val wasInit = store.mailPresetsInitialized
+        ensureSeeded()
+        if (!wasInit) store.persistState()
+        call.respond(HttpStatusCode.OK, store.mailPresetsById.values.toList())
     }
+
+    post("/api/v1/admin/mailer/presets") {
+        if (!isAdminAuthenticated(call, config, store)) {
+            return@post call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "Admin session required"))
+        }
+        val req = call.receive<MailPresetDto>()
+        if (req.name.isBlank()) {
+            return@post call.respond(HttpStatusCode.BadRequest, mapOf("error" to "Preset name is required"))
+        }
+        ensureSeeded()
+        val id = req.id.takeIf { it.isNotBlank() } ?: "preset-${BackendIdGenerator.newUuid().take(8)}"
+        val saved = req.copy(id = id, name = req.name.trim())
+        store.mailPresetsById[id] = saved
+        store.persistState()
+        call.respond(HttpStatusCode.Created, saved)
+    }
+
+    put("/api/v1/admin/mailer/presets/{id}") {
+        if (!isAdminAuthenticated(call, config, store)) {
+            return@put call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "Admin session required"))
+        }
+        val id = call.parameters["id"].orEmpty()
+        val req = call.receive<MailPresetDto>()
+        if (req.name.isBlank()) {
+            return@put call.respond(HttpStatusCode.BadRequest, mapOf("error" to "Preset name is required"))
+        }
+        val saved = req.copy(id = id, name = req.name.trim())
+        store.mailPresetsById[id] = saved
+        store.mailPresetsInitialized = true
+        store.persistState()
+        call.respond(HttpStatusCode.OK, saved)
+    }
+
+    delete("/api/v1/admin/mailer/presets/{id}") {
+        if (!isAdminAuthenticated(call, config, store)) {
+            return@delete call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "Admin session required"))
+        }
+        val id = call.parameters["id"].orEmpty()
+        ensureSeeded()
+        if (store.mailPresetsById.remove(id) == null) {
+            return@delete call.respond(HttpStatusCode.NotFound, mapOf("error" to "Preset not found"))
+        }
+        store.persistState()
+        call.respond(HttpStatusCode.NoContent)
+    }
+}
+
+private fun Route.registerMailerInboxRoutes(
+    store: TenantIsolatedStore,
+    config: BackendConfig,
+) {
 
     get("/api/v1/admin/mailer/messages") {
         if (!isAdminAuthenticated(call, config, store)) {

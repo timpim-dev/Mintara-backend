@@ -331,6 +331,8 @@ internal data class PersistedStoreSnapshot(
     val uploadedFiles: List<StoredUploadRecord> = emptyList(),
     val mailingLists: List<StoredMailingList> = emptyList(),
     val emailMessages: List<StoredEmailMessage> = emptyList(),
+    val presets: List<MailPresetDto> = emptyList(),
+    val presetsInitialized: Boolean = false,
 )
 
 @Serializable

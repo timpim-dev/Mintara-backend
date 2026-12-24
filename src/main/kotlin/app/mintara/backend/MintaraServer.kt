@@ -200,7 +200,7 @@ internal class RequestRateLimiter(
     fun activeKeyCount(): Int = hits.size
 }
 
-@Suppress("TooManyFunctions")
+@Suppress("TooManyFunctions", "LargeClass")
 class TenantIsolatedStore internal constructor(
     private val persistenceBackend: StatePersistenceBackend? = null,
     private val quarantineFileStore: QuarantineFileStore? = null,
@@ -238,6 +238,8 @@ class TenantIsolatedStore internal constructor(
     internal val uploadedFilesById = ConcurrentHashMap<String, StoredUploadRecord>()
     internal val mailingListsById = ConcurrentHashMap<String, StoredMailingList>()
     internal val emailMessagesById = ConcurrentHashMap<String, StoredEmailMessage>()
+    internal val mailPresetsById = ConcurrentHashMap<String, MailPresetDto>()
+    internal var mailPresetsInitialized: Boolean = false
 
     init {
         persistenceBackend?.load()?.let { snap ->
@@ -277,6 +279,10 @@ class TenantIsolatedStore internal constructor(
             snap.uploadedFiles.forEach { up -> uploadedFilesById[up.id] = up }
             snap.mailingLists.forEach { list -> mailingListsById[list.id] = list }
             snap.emailMessages.forEach { msg -> emailMessagesById[msg.id] = msg }
+            if (snap.presetsInitialized) {
+                mailPresetsInitialized = true
+                snap.presets.forEach { p -> mailPresetsById[p.id] = p }
+            }
             runRetentionCleanup(now)
         }
     }
@@ -305,6 +311,8 @@ class TenantIsolatedStore internal constructor(
                 uploadedFiles = uploadedFilesById.values.toList(),
                 mailingLists = mailingListsById.values.toList(),
                 emailMessages = emailMessagesById.values.toList(),
+                presets = mailPresetsById.values.toList(),
+                presetsInitialized = mailPresetsInitialized,
             ),
         )
     }

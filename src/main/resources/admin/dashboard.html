@@ -274,6 +274,7 @@
               <div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px;margin-top:10px">
                 <div class="row" style="gap:8px">
                   <button class="btn sec" type="button" onclick="saveDraftOrSchedule('DRAFT')">Save Draft</button>
+                  <button class="btn sec" type="button" onclick="saveComposeAsPreset()">Save as Preset</button>
                   <input id="mlScheduleAt" type="datetime-local" style="height:38px;padding:0 10px;border-radius:12px;border:1.5px solid #353b2c;background:var(--surf2);color:var(--txt);font:inherit"/>
                   <button class="btn sec" type="button" onclick="confirmSend('SCHEDULED')">Schedule</button>
                 </div>
@@ -288,8 +289,10 @@
             </div>
 
             <div id="panePresets" class="card hidden">
-              <h3 style="margin-top:0">Email Presets</h3>
-              <p style="color:var(--mut);font-size:12.5px;margin-top:0">Click a preset to load it into Compose</p>
+              <div class="row" style="justify-content:space-between;margin-bottom:10px">
+                <div><h3 style="margin:0">Email Presets</h3><div style="color:var(--mut);font-size:12.5px">Load, edit, or create reusable Mintara email templates</div></div>
+                <button class="btn" onclick="openPresetModal()">+ New Preset</button>
+              </div>
               <div id="presetsBody" class="mapgrid"></div>
             </div>
 
@@ -476,6 +479,33 @@
   <div class="row" style="justify-content:flex-end;margin-top:12px">
     <button class="btn sec" onclick="closeModal('listModal')">Cancel</button>
     <button class="btn" onclick="saveList()">Save List</button>
+  </div>
+</div></div>
+
+<div id="presetModal" class="modal-bg hidden"><div class="modal">
+  <h3 id="pmTitle" style="margin-top:0">Email Preset</h3><input id="pmId" type="hidden"/>
+  <div class="pairgrid">
+    <div class="field"><label>Preset Name</label><input id="pmName" placeholder="e.g. Early Access Invite"/></div>
+    <div class="field"><label>Description</label><input id="pmDesc" placeholder="Short note"/></div>
+  </div>
+  <div class="pairgrid">
+    <div class="field"><label>Subject</label><input id="pmSubject"/></div>
+    <div class="field"><label>Hero Accent</label><select id="pmAccent"><option value="LIME">Lime Forest</option><option value="PLUM">Plum</option><option value="BLUE">Ocean Blue</option><option value="RUST">Warm Rust</option></select></div>
+  </div>
+  <div class="pairgrid">
+    <div class="field"><label>Badge Pill</label><input id="pmBadge" value="MINTARA"/></div>
+    <div class="field"><label>Headline</label><input id="pmHeadline"/></div>
+  </div>
+  <div class="field"><label>Subtitle (optional)</label><input id="pmSubtitle"/></div>
+  <div class="field"><label>Body</label><textarea id="pmBody" style="width:100%;min-height:95px;padding:10px;border-radius:12px;border:1.5px solid #353b2c;background:var(--surf2);color:var(--txt);font:inherit"></textarea></div>
+  <div class="pairgrid">
+    <div class="field"><label>CTA Label (optional)</label><input id="pmCtaLabel"/></div>
+    <div class="field"><label>CTA URL (optional)</label><input id="pmCtaUrl"/></div>
+  </div>
+  <div id="pmErr" class="err"></div>
+  <div class="row" style="justify-content:flex-end;margin-top:12px">
+    <button class="btn sec" onclick="closeModal('presetModal')">Cancel</button>
+    <button class="btn" onclick="savePreset()">Save Preset</button>
   </div>
 </div></div>
 
@@ -771,7 +801,7 @@ function resetCompose(){
 function renderMailer(){
   listsContainer.innerHTML=mailingLists.map(l=>'<div class="subbox" style="margin-bottom:8px"><div class="row" style="justify-content:space-between"><div><b>'+l.name+'</b> <span class="pill '+(l.isAuto?'':'ok')+'">'+(l.isAuto?'AUTO':'CUSTOM')+'</span> <span class="pill">'+l.memberCount+' members</span><div style="font-size:12px;color:var(--mut);margin-top:4px">'+l.description+'</div></div><div class="row" style="gap:6px"><button class="btn sec" style="height:30px;padding:0 10px" onclick="composeToList(\''+l.id+'\')">Email</button>'+(l.isAuto?'':'<button class="btn sec" style="height:30px;padding:0 10px" onclick="openListModal(\''+l.id+'\')">Edit</button><button class="btn sec" style="height:30px;padding:0 10px" onclick="delList(\''+l.id+'\')">Del</button>')+'</div></div></div>').join('')||'<div style="color:var(--mut)">No lists.</div>';
   mlListChecks.innerHTML=mailingLists.map(l=>'<label><input type="checkbox" name="mlList" value="'+l.id+'"/> '+l.name+' ('+l.memberCount+')</label>').join('');
-  presetsBody.innerHTML=mailPresets.map(p=>'<div class="subbox"><b>'+p.name+'</b><div style="font-size:12px;color:var(--mut);margin:4px 0 10px">'+p.description+'</div><button class="btn sec" style="height:30px;padding:0 12px" onclick="loadPreset(\''+p.id+'\')">Use Preset</button></div>').join('');
+  presetsBody.innerHTML=mailPresets.map(p=>'<div class="subbox"><b>'+p.name+'</b><div style="font-size:12px;color:var(--mut);margin:4px 0 10px">'+p.description+'</div><div class="row" style="gap:6px"><button class="btn sec" style="height:30px;padding:0 10px" onclick="loadPreset(\''+p.id+'\')">Use</button><button class="btn sec" style="height:30px;padding:0 10px" onclick="openPresetModal(\''+p.id+'\')">Edit</button><button class="btn sec" style="height:30px;padding:0 10px" onclick="deletePreset(\''+p.id+'\')">Del</button></div></div>').join('')||'<div style="color:var(--mut)">No presets yet.</div>';
   renderAccPicker();
   if(mailerPane==='DRAFTS'||mailerPane==='PLANNED'||mailerPane==='SENT')renderFolderMessages(mailerPane);
 }
@@ -787,6 +817,36 @@ function loadPreset(id){
   mlSubject.value=p.subject; mlBadge.value=p.badgeText; mlAccent.value=p.heroAccent;
   mlHeadline.value=p.headline; mlSubtitle.value=p.subtitle; mlBody.value=p.bodyText;
   mlCtaLabel.value=p.ctaLabel; mlCtaUrl.value=p.ctaUrl;
+}
+function openPresetModal(id){
+  pmErr.textContent='';
+  const p=id?mailPresets.find(x=>x.id===id):null;
+  pmId.value=p?p.id:''; pmTitle.textContent=p?('Edit Preset: '+p.name):'New Email Preset';
+  pmName.value=p?p.name:''; pmDesc.value=p?p.description:'';
+  pmSubject.value=p?p.subject:''; pmAccent.value=p?p.heroAccent:'LIME';
+  pmBadge.value=p?p.badgeText:'MINTARA UPDATE'; pmHeadline.value=p?p.headline:'';
+  pmSubtitle.value=p?p.subtitle:''; pmBody.value=p?p.bodyText:'';
+  pmCtaLabel.value=p?p.ctaLabel:''; pmCtaUrl.value=p?p.ctaUrl:'';
+  presetModal.classList.remove('hidden');
+}
+function saveComposeAsPreset(){
+  openPresetModal();
+  pmSubject.value=mlSubject.value; pmAccent.value=mlAccent.value; pmBadge.value=mlBadge.value;
+  pmHeadline.value=mlHeadline.value; pmSubtitle.value=mlSubtitle.value; pmBody.value=mlBody.value;
+  pmCtaLabel.value=mlCtaLabel.value; pmCtaUrl.value=mlCtaUrl.value;
+}
+async function savePreset(){
+  pmErr.textContent='';
+  const id=pmId.value;
+  const payload={id:id||'',name:pmName.value,description:pmDesc.value,subject:pmSubject.value,badgeText:pmBadge.value,heroAccent:pmAccent.value,headline:pmHeadline.value,subtitle:pmSubtitle.value,bodyText:pmBody.value,ctaLabel:pmCtaLabel.value,ctaUrl:pmCtaUrl.value};
+  const r=await api(id?('/api/v1/admin/mailer/presets/'+id):'/api/v1/admin/mailer/presets',{method:id?'PUT':'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+  if(!r.ok){const e=await r.json().catch(()=>({}));pmErr.textContent=e.error||'Failed';return;}
+  closeModal('presetModal'); loadAll();
+}
+async function deletePreset(id){
+  if(!confirm('Delete this preset?'))return;
+  await api('/api/v1/admin/mailer/presets/'+id,{method:'DELETE'});
+  loadAll();
 }
 function loadMessageToCompose(id){
   const m=emailMessages.find(x=>x.id===id); if(!m)return;
