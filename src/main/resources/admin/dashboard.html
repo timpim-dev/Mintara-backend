@@ -121,8 +121,8 @@
     </div>
     <div class="sgroup">
       <div class="slabel">Operations</div>
-      <button class="navbtn" data-sec="secSupport" onclick="nav('secSupport',this)">Support Inbox <span class="badge" id="bSup">0</span></button>
-      <button class="navbtn" data-sec="secMailer" onclick="nav('secMailer',this)">Mailing &amp; Mailer <span class="badge" id="bLists">0</span></button>
+      <button class="navbtn" data-sec="secComms" onclick="openComms('MAILER',this)">Mailer Daemon <span class="badge" id="bLists">0</span></button>
+      <button class="navbtn" data-sec="secComms" onclick="openComms('SUPPORT',this)">Support Inbox <span class="badge" id="bSup">0</span></button>
       <button class="navbtn" data-sec="secTelemetry" onclick="nav('secTelemetry',this)">Crash Telemetry <span class="badge" id="bCrash">0</span></button>
       <button class="navbtn" data-sec="secMap" onclick="nav('secMap',this)">Usage Map</button>
     </div>
@@ -158,7 +158,7 @@
           <h2 id="kLinks">0</h2>
           <div class="foot"><span id="kComm">0 commissions</span><span>Inspect →</span></div>
         </div>
-        <div class="bento plum" onclick="nav('secSupport')">
+        <div class="bento plum" onclick="openComms('SUPPORT')">
           <div class="lbl">Open Support Tickets</div>
           <h2 id="kSup">0</h2>
           <div class="foot"><span>User &amp; privacy requests</span><span>Inbox →</span></div>
@@ -203,64 +203,120 @@
         </div>
       </section>
 
-      <section id="secSupport" class="secpane hidden">
-        <div class="card">
-          <h3>Support Inbox</h3>
-          <p style="margin:0 0 12px;color:var(--mut);font-size:12.5px">Messages submitted from <a class="portal" href="/support" target="_blank">/support</a></p>
-          <table>
-            <thead><tr><th>ID</th><th>From</th><th>Subject &amp; Message</th><th>Status</th><th>Action</th></tr></thead>
-            <tbody id="supBody"></tbody>
-          </table>
-        </div>
-      </section>
-
-      <section id="secMailer" class="secpane hidden">
-        <div class="split2">
-          <div class="card">
-            <div class="row" style="justify-content:space-between;margin-bottom:10px">
-              <div><h3>Mailing Lists</h3><div style="color:var(--mut);font-size:12.5px">Auto tier lists + custom lists (e.g. beta-tester)</div></div>
-              <button class="btn" onclick="openListModal()">+ New List</button>
+      <section id="secComms" class="secpane hidden">
+        <div class="card" style="padding:14px 16px;margin-bottom:12px">
+          <div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:10px">
+            <div class="row" style="gap:6px;background:var(--surf2);padding:4px;border-radius:999px;border:1px solid #353b2c">
+              <button id="cmTabMailer" type="button" class="btn" style="height:32px;padding:0 16px" onclick="switchCommsMode('MAILER')">Mailer Daemon</button>
+              <button id="cmTabSupport" type="button" class="btn sec" style="height:32px;padding:0 16px" onclick="switchCommsMode('SUPPORT')">Support Inbox <span id="cmSupBadge" class="badge" style="margin-left:6px">0</span></button>
             </div>
-            <div id="listsContainer"></div>
+            <div id="cmModeHint" style="font-size:12.5px;color:var(--mut)">Compose, schedule, manage drafts, presets &amp; mailing lists</div>
           </div>
-          <div class="card">
-            <h3>Send Styled Mintara Email</h3>
-            <p style="margin:0 0 10px;color:var(--mut);font-size:12.5px">Uses the Mintara Scallop + Pill branded email template</p>
-            <div class="field">
-              <label>Recipients Mode</label>
-              <select id="mlMode" onchange="toggleMailerMode()">
-                <option value="ALL">Everyone (All Active Users)</option>
-                <option value="LISTS">Selected Mailing Lists</option>
-                <option value="ACCOUNTS">Individual Accounts</option>
-              </select>
+        </div>
+
+        <div id="cmMailerView" style="display:grid;grid-template-columns:220px 1fr;gap:14px;align-items:start">
+          <div class="card" style="padding:12px">
+            <button class="btn" style="width:100%;margin-bottom:12px" onclick="openMailerPane('COMPOSE',true)">+ Compose</button>
+            <div class="slabel" style="margin:6px 6px 6px">Folders</div>
+            <button class="navbtn active" id="mfCompose" onclick="openMailerPane('COMPOSE')">Compose</button>
+            <button class="navbtn" id="mfDrafts" onclick="openMailerPane('DRAFTS')">Drafts <span class="badge" id="bDrafts">0</span></button>
+            <button class="navbtn" id="mfPlanned" onclick="openMailerPane('PLANNED')">Planned <span class="badge" id="bPlanned">0</span></button>
+            <button class="navbtn" id="mfSent" onclick="openMailerPane('SENT')">Sent <span class="badge" id="bSent">0</span></button>
+            <div class="slabel" style="margin:12px 6px 6px">Templates &amp; Lists</div>
+            <button class="navbtn" id="mfPresets" onclick="openMailerPane('PRESETS')">Presets <span class="badge" id="bPresets">0</span></button>
+            <button class="navbtn" id="mfLists" onclick="openMailerPane('LISTS')">Mailing Lists <span class="badge" id="bListsInner">0</span></button>
+          </div>
+
+          <div>
+            <div id="paneCompose" class="card">
+              <div class="row" style="justify-content:space-between;margin-bottom:10px">
+                <div><h3 id="composeTitle" style="margin:0">New Mintara Email</h3><div style="color:var(--mut);font-size:12px">Scallop + Pill branded HTML template</div></div>
+                <button class="btn sec" style="height:32px;padding:0 12px" onclick="resetCompose()">Clear</button>
+              </div>
+              <input id="mlDraftId" type="hidden"/>
+              <div class="field">
+                <label>Recipients Mode</label>
+                <select id="mlMode" onchange="toggleMailerMode()">
+                  <option value="ALL">Everyone (All Active Users)</option>
+                  <option value="LISTS">Selected Mailing Lists</option>
+                  <option value="ACCOUNTS">Individual Recipients</option>
+                </select>
+              </div>
+              <div id="mlListsBox" class="field hidden">
+                <label>Choose Mailing Lists</label>
+                <div id="mlListChecks" class="chkrow" style="flex-wrap:wrap;gap:8px"></div>
+              </div>
+              <div id="mlAccountsBox" class="field hidden" style="position:relative">
+                <label>Individual Recipients</label>
+                <button type="button" class="btn sec" style="width:100%;justify-content:space-between;display:flex;align-items:center" onclick="toggleAccDropdown()">
+                  <span id="mlAccDropLabel">Select recipients (0 selected)</span><span>▾</span>
+                </button>
+                <div id="mlAccDrop" class="subbox hidden" style="margin-top:6px;padding:10px">
+                  <input id="mlAccSearch" placeholder="Type email to search or press Enter to add external email..." oninput="renderAccPicker()" onkeydown="if(event.key==='Enter'){event.preventDefault();addAccFromInput();}"/>
+                  <div id="mlAccResults" class="row" style="flex-wrap:wrap;gap:6px;margin-top:8px"></div>
+                </div>
+                <div id="mlSelectedChips" class="row" style="flex-wrap:wrap;gap:6px;margin-top:8px"></div>
+              </div>
+              <div class="pairgrid">
+                <div class="field"><label>Subject</label><input id="mlSubject" placeholder="Mintara Beta Update"/></div>
+                <div class="field"><label>Hero Accent</label><select id="mlAccent"><option value="LIME">Lime Forest</option><option value="PLUM">Plum</option><option value="BLUE">Ocean Blue</option><option value="RUST">Warm Rust</option></select></div>
+              </div>
+              <div class="pairgrid">
+                <div class="field"><label>Badge Pill</label><input id="mlBadge" value="MINTARA UPDATE"/></div>
+                <div class="field"><label>Headline</label><input id="mlHeadline" placeholder="New in Mintara"/></div>
+              </div>
+              <div class="field"><label>Subtitle (optional)</label><input id="mlSubtitle" placeholder="Quick summary shown under headline"/></div>
+              <div class="field"><label>Message Body</label><textarea id="mlBody" style="width:100%;min-height:110px;padding:10px;border-radius:12px;border:1.5px solid #353b2c;background:var(--surf2);color:var(--txt);font:inherit" placeholder="Write your message..."></textarea></div>
+              <div class="pairgrid">
+                <div class="field"><label>CTA Button Label (optional)</label><input id="mlCtaLabel" placeholder="Open Mintara"/></div>
+                <div class="field"><label>CTA Button URL (optional)</label><input id="mlCtaUrl" placeholder="https://..."/></div>
+              </div>
+              <div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px;margin-top:10px">
+                <div class="row" style="gap:8px">
+                  <button class="btn sec" type="button" onclick="saveDraftOrSchedule('DRAFT')">Save Draft</button>
+                  <input id="mlScheduleAt" type="datetime-local" style="height:38px;padding:0 10px;border-radius:12px;border:1.5px solid #353b2c;background:var(--surf2);color:var(--txt);font:inherit"/>
+                  <button class="btn sec" type="button" onclick="confirmSend('SCHEDULED')">Schedule</button>
+                </div>
+                <button class="btn" type="button" onclick="confirmSend('SEND')">Send Email</button>
+              </div>
+              <div id="mlStatus" class="okmsg" style="margin-top:8px"></div>
             </div>
-            <div id="mlListsBox" class="field hidden">
-              <label>Choose Mailing Lists</label>
-              <div id="mlListChecks" class="chkrow" style="flex-wrap:wrap;gap:8px"></div>
+
+            <div id="paneFolderList" class="card hidden">
+              <h3 id="folderTitle" style="margin-top:0">Drafts</h3>
+              <div id="folderBody"></div>
             </div>
-            <div id="mlAccountsBox" class="field hidden">
-              <label>Search &amp; Select Accounts (<span id="mlAccCount">0</span> selected)</label>
-              <input id="mlAccSearch" placeholder="Type email to search (or paste comma-separated)..." oninput="renderAccPicker()" onkeydown="if(event.key==='Enter'){event.preventDefault();addAccFromInput();}"/>
-              <div id="mlAccResults" class="row" style="flex-wrap:wrap;gap:6px;margin-top:8px"></div>
-              <div id="mlSelectedChips" class="row" style="flex-wrap:wrap;gap:6px;margin-top:8px"></div>
+
+            <div id="panePresets" class="card hidden">
+              <h3 style="margin-top:0">Email Presets</h3>
+              <p style="color:var(--mut);font-size:12.5px;margin-top:0">Click a preset to load it into Compose</p>
+              <div id="presetsBody" class="mapgrid"></div>
             </div>
-            <div class="pairgrid">
-              <div class="field"><label>Subject</label><input id="mlSubject" placeholder="Mintara Beta Update"/></div>
-              <div class="field"><label>Hero Accent</label><select id="mlAccent"><option value="LIME">Lime Forest</option><option value="PLUM">Plum</option><option value="BLUE">Ocean Blue</option><option value="RUST">Warm Rust</option></select></div>
+
+            <div id="paneLists" class="card hidden">
+              <div class="row" style="justify-content:space-between;margin-bottom:10px">
+                <div><h3 style="margin:0">Mailing Lists</h3><div style="color:var(--mut);font-size:12.5px">Auto tier lists + custom lists</div></div>
+                <button class="btn" onclick="openListModal()">+ New List</button>
+              </div>
+              <div id="listsContainer"></div>
             </div>
-            <div class="pairgrid">
-              <div class="field"><label>Badge Pill</label><input id="mlBadge" value="MINTARA UPDATE"/></div>
-              <div class="field"><label>Headline</label><input id="mlHeadline" placeholder="New in Mintara"/></div>
+          </div>
+        </div>
+
+        <div id="cmSupportView" class="hidden" style="display:grid;grid-template-columns:220px 1fr;gap:14px;align-items:start">
+          <div class="card" style="padding:12px">
+            <div class="slabel" style="margin:4px 6px 6px">Support Folders</div>
+            <button class="navbtn active" id="sfOpen" onclick="setSupFilter('OPEN')">Open <span class="badge" id="bSupOpen">0</span></button>
+            <button class="navbtn" id="sfResolved" onclick="setSupFilter('RESOLVED')">Resolved <span class="badge" id="bSupRes">0</span></button>
+            <button class="navbtn" id="sfAll" onclick="setSupFilter('ALL')">All Tickets <span class="badge" id="bSupAll">0</span></button>
+          </div>
+          <div class="split2">
+            <div class="card" style="padding:14px">
+              <h3 style="margin-top:0">Tickets</h3>
+              <div id="supListPane"></div>
             </div>
-            <div class="field"><label>Subtitle (optional)</label><input id="mlSubtitle" placeholder="Quick summary shown under headline"/></div>
-            <div class="field"><label>Message Body</label><textarea id="mlBody" style="width:100%;min-height:100px;padding:10px;border-radius:12px;border:1.5px solid #353b2c;background:var(--surf2);color:var(--txt);font:inherit" placeholder="Write your message..."></textarea></div>
-            <div class="pairgrid">
-              <div class="field"><label>CTA Button Label (optional)</label><input id="mlCtaLabel" placeholder="Open Mintara"/></div>
-              <div class="field"><label>CTA Button URL (optional)</label><input id="mlCtaUrl" placeholder="https://..."/></div>
-            </div>
-            <div class="row" style="justify-content:space-between;margin-top:8px">
-              <span id="mlStatus" class="okmsg"></span>
-              <button class="btn" onclick="sendCampaign()">Send Campaign Email</button>
+            <div class="card" style="padding:16px">
+              <div id="supDetailPane" style="color:var(--mut);font-size:13px">Select a ticket on the left to inspect or reply via Mailer Daemon.</div>
             </div>
           </div>
         </div>
@@ -423,8 +479,17 @@
   </div>
 </div></div>
 
+<div id="confirmSendModal" class="modal-bg hidden"><div class="modal">
+  <h3 id="csTitle" style="margin-top:0">Confirm Email Dispatch</h3>
+  <div id="csBody" style="font-size:13.5px;color:var(--mut);line-height:1.5;margin-bottom:14px"></div>
+  <div class="row" style="justify-content:flex-end;gap:8px">
+    <button class="btn sec" onclick="closeModal('confirmSendModal')">Cancel</button>
+    <button id="csConfirmBtn" class="btn" onclick="executeConfirmedSend()">Confirm &amp; Send</button>
+  </div>
+</div></div>
+
 <script>
-let chId='', snap=null, tickets=[], crashes=[], mailingLists=[];
+let chId='', snap=null, tickets=[], crashes=[], mailingLists=[], emailMessages=[], mailPresets=[];
 const SK='mintara_admin_sess';
 const mb = b => (b/(1024*1024)).toFixed(1)+' MB';
 function getSess(){try{return localStorage.getItem(SK)||'';}catch{return '';}}
@@ -485,9 +550,8 @@ async function loadAll(){
   if(r.status===401){setSess('');dashView.classList.add('hidden');loginView.classList.remove('hidden');return;}
   snap=await r.json();
   loginView.classList.add('hidden');dashView.classList.remove('hidden');
-  const sr=await api('/api/v1/admin/support'); tickets=sr.ok?await sr.json():[];
-  const cr=await api('/api/v1/admin/telemetry/crashes'); crashes=cr.ok?await cr.json():[];
-  const ml=await api('/api/v1/admin/mailing-lists'); mailingLists=ml.ok?await ml.json():[];
+  const [sr,cr,ml,mm,mp]=await Promise.all([api('/api/v1/admin/support'),api('/api/v1/admin/telemetry/crashes'),api('/api/v1/admin/mailing-lists'),api('/api/v1/admin/mailer/messages'),api('/api/v1/admin/mailer/presets')]);
+  tickets=sr.ok?await sr.json():[]; crashes=cr.ok?await cr.json():[]; mailingLists=ml.ok?await ml.json():[]; emailMessages=mm.ok?await mm.json():[]; mailPresets=mp.ok?await mp.json():[];
   const id=snap.officialIdentity;
   tagPill.textContent=id.officialVerified?('OFFICIAL • '+id.recognizableTag64):('EDITION: '+id.edition);
   tagPill.className=id.officialVerified?'pill ok':'pill';
@@ -498,9 +562,13 @@ async function loadAll(){
   kPlanSplit.textContent=snap.freeAccounts+' Free • '+snap.proAccounts+' Pro';
   kLinks.textContent=snap.totalActiveLinks; kComm.textContent=snap.totalCommissions+' commissions';
   const openSup=tickets.filter(t=>t.status==='OPEN').length;
-  kSup.textContent=openSup; bSup.textContent=openSup;
+  kSup.textContent=openSup; bSup.textContent=openSup; cmSupBadge.textContent=openSup;
   kSto.textContent=mb(snap.totalStorageUsedBytes); kCrash.textContent=crashes.length+' crash reports'; bCrash.textContent=crashes.length;
-  bLists.textContent=mailingLists.length;
+  bLists.textContent=mailingLists.length; bListsInner.textContent=mailingLists.length;
+  bDrafts.textContent=emailMessages.filter(m=>m.status==='DRAFT').length;
+  bPlanned.textContent=emailMessages.filter(m=>m.status==='SCHEDULED').length;
+  bSent.textContent=emailMessages.filter(m=>m.status==='SENT').length;
+  bPresets.textContent=mailPresets.length;
   popGs(snap.globalSettings);
   renderChart(); renderMaps(); renderAccounts(); renderSupport(); renderCrashes(); renderMailer();
 }
@@ -570,10 +638,47 @@ async function adminDeleteAcc(){
   const r=await api('/api/v1/admin/accounts/'+emId.value,{method:'DELETE'});
   if(r.ok){closeModal('editModal');loadAll();}
 }
+let supFilter='OPEN', selectedTicketId='';
+function openComms(mode, btn){
+  nav('secComms', btn);
+  switchCommsMode(mode);
+}
+function switchCommsMode(mode){
+  const isMail=mode==='MAILER';
+  cmMailerView.classList.toggle('hidden',!isMail);
+  cmSupportView.classList.toggle('hidden',isMail);
+  cmTabMailer.className=isMail?'btn':'btn sec';
+  cmTabSupport.className=isMail?'btn sec':'btn';
+  cmModeHint.textContent=isMail?'Compose, schedule, manage drafts, presets & mailing lists':'Inspect support submissions and reply via Mailer Daemon';
+}
+function setSupFilter(f){
+  supFilter=f;
+  ['sfOpen','sfResolved','sfAll'].forEach(id=>document.getElementById(id).classList.remove('active'));
+  document.getElementById(f==='OPEN'?'sfOpen':f==='RESOLVED'?'sfResolved':'sfAll').classList.add('active');
+  renderSupport();
+}
 function renderSupport(){
-  supBody.innerHTML=tickets.map(t=>'<tr><td><b>'+t.id+'</b></td><td>'+t.email+'</td><td><b>'+t.subject+'</b><div style="font-size:12px;color:var(--mut)">'+t.message+'</div></td>'+
-    '<td><span class="pill '+(t.status==='OPEN'?'':'ok')+'">'+t.status+'</span></td>'+
-    '<td><button class="btn sec" style="height:32px" onclick="toggleTicket(\''+t.id+'\',\''+(t.status==='OPEN'?'RESOLVED':'OPEN')+'\')">'+(t.status==='OPEN'?'Resolve':'Reopen')+'</button></td></tr>').join('')||'<tr><td colspan="5" style="color:var(--mut)">No support tickets.</td></tr>';
+  const open=tickets.filter(t=>t.status==='OPEN'), res=tickets.filter(t=>t.status!=='OPEN');
+  bSupOpen.textContent=open.length; bSupRes.textContent=res.length; bSupAll.textContent=tickets.length;
+  const list=supFilter==='OPEN'?open:supFilter==='RESOLVED'?res:tickets;
+  supListPane.innerHTML=list.map(t=>'<div class="subbox" style="margin-bottom:8px;cursor:pointer;border-color:'+(selectedTicketId===t.id?'var(--lime)':'#2f3526')+'" onclick="selectTicket(\''+t.id+'\')"><div class="row" style="justify-content:space-between"><b>'+t.subject+'</b><span class="pill '+(t.status==='OPEN'?'':'ok')+'">'+t.status+'</span></div><div style="font-size:12px;color:var(--mut);margin-top:4px">'+t.email+'</div></div>').join('')||'<div style="color:var(--mut);font-size:13px">No tickets in this folder.</div>';
+  if(selectedTicketId)renderTicketDetail();
+}
+function selectTicket(id){selectedTicketId=id;renderSupport();}
+function renderTicketDetail(){
+  const t=tickets.find(x=>x.id===selectedTicketId);
+  if(!t){supDetailPane.innerHTML='<div style="color:var(--mut)">Select a ticket.</div>';return;}
+  supDetailPane.innerHTML='<div class="row" style="justify-content:space-between;margin-bottom:8px"><h3 style="margin:0">'+t.subject+'</h3><span class="pill '+(t.status==='OPEN'?'':'ok')+'">'+t.status+'</span></div>'+
+    '<div style="font-size:12.5px;color:var(--mut);margin-bottom:12px">From: <b style="color:var(--txt)">'+t.email+'</b> &bull; '+t.continent+'</div>'+
+    '<div class="subbox" style="white-space:pre-wrap;font-size:13.5px;line-height:1.5;margin-bottom:14px">'+t.message+'</div>'+
+    '<div class="row" style="gap:8px"><button class="btn sec" onclick="toggleTicket(\''+t.id+'\',\''+(t.status==='OPEN'?'RESOLVED':'OPEN')+'\')">'+(t.status==='OPEN'?'Mark Resolved':'Reopen')+'</button>'+
+    '<button class="btn" onclick="replyViaMailer(\''+t.email+'\',\''+t.subject.replace(/'/g,"")+'\')">Reply via Mailer Daemon →</button></div>';
+}
+function replyViaMailer(email,subj){
+  openComms('MAILER'); openMailerPane('COMPOSE',true);
+  mlMode.value='ACCOUNTS'; toggleMailerMode();
+  selectedAccEmails=new Set([email.toLowerCase()]); renderAccPicker();
+  mlSubject.value='Re: '+subj; mlHeadline.value='Regarding: '+subj; mlBadge.value='SUPPORT REPLY'; mlAccent.value='BLUE';
 }
 async function toggleTicket(id,st){await api('/api/v1/admin/support/'+id,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({status:st})});loadAll();}
 function renderCrashes(){
@@ -644,17 +749,71 @@ async function createAccount(){
   if(!r.ok){const e=await r.json().catch(()=>({}));caErr.textContent=e.error||'Failed';return;}
   closeModal('createModal');loadAll();
 }
-let selectedAccEmails = new Set();
+let selectedAccEmails = new Set(), mailerPane='COMPOSE', pendingSendAction='SEND';
+function openMailerPane(pane, reset){
+  mailerPane=pane;
+  if(reset)resetCompose();
+  ['mfCompose','mfDrafts','mfPlanned','mfSent','mfPresets','mfLists'].forEach(id=>document.getElementById(id).classList.remove('active'));
+  const map={COMPOSE:'mfCompose',DRAFTS:'mfDrafts',PLANNED:'mfPlanned',SENT:'mfSent',PRESETS:'mfPresets',LISTS:'mfLists'};
+  document.getElementById(map[pane]).classList.add('active');
+  paneCompose.classList.toggle('hidden',pane!=='COMPOSE');
+  paneFolderList.classList.toggle('hidden',!(pane==='DRAFTS'||pane==='PLANNED'||pane==='SENT'));
+  panePresets.classList.toggle('hidden',pane!=='PRESETS');
+  paneLists.classList.toggle('hidden',pane!=='LISTS');
+  if(pane==='DRAFTS'||pane==='PLANNED'||pane==='SENT')renderFolderMessages(pane);
+}
+function resetCompose(){
+  mlDraftId.value=''; composeTitle.textContent='New Mintara Email';
+  mlSubject.value=''; mlHeadline.value=''; mlSubtitle.value=''; mlBody.value=''; mlCtaLabel.value=''; mlCtaUrl.value='';
+  mlBadge.value='MINTARA UPDATE'; mlAccent.value='LIME'; mlScheduleAt.value=''; mlStatus.textContent='';
+  selectedAccEmails=new Set(); renderAccPicker();
+}
 function renderMailer(){
-  listsContainer.innerHTML=mailingLists.map(l=>'<div class="subbox" style="margin-bottom:8px"><div class="row" style="justify-content:space-between"><div><b>'+l.name+'</b> <span class="pill '+(l.isAuto?'':'ok')+'">'+(l.isAuto?'AUTO':'CUSTOM')+'</span> <span class="pill">'+l.memberCount+' members</span><div style="font-size:12px;color:var(--mut);margin-top:4px">'+l.description+'</div></div>'+(l.isAuto?'':'<div class="row" style="gap:6px"><button class="btn sec" style="height:30px;padding:0 10px" onclick="openListModal(\''+l.id+'\')">Edit</button><button class="btn sec" style="height:30px;padding:0 10px" onclick="delList(\''+l.id+'\')">Del</button></div>')+'</div></div>').join('')||'<div style="color:var(--mut)">No lists.</div>';
+  listsContainer.innerHTML=mailingLists.map(l=>'<div class="subbox" style="margin-bottom:8px"><div class="row" style="justify-content:space-between"><div><b>'+l.name+'</b> <span class="pill '+(l.isAuto?'':'ok')+'">'+(l.isAuto?'AUTO':'CUSTOM')+'</span> <span class="pill">'+l.memberCount+' members</span><div style="font-size:12px;color:var(--mut);margin-top:4px">'+l.description+'</div></div><div class="row" style="gap:6px"><button class="btn sec" style="height:30px;padding:0 10px" onclick="composeToList(\''+l.id+'\')">Email</button>'+(l.isAuto?'':'<button class="btn sec" style="height:30px;padding:0 10px" onclick="openListModal(\''+l.id+'\')">Edit</button><button class="btn sec" style="height:30px;padding:0 10px" onclick="delList(\''+l.id+'\')">Del</button>')+'</div></div></div>').join('')||'<div style="color:var(--mut)">No lists.</div>';
   mlListChecks.innerHTML=mailingLists.map(l=>'<label><input type="checkbox" name="mlList" value="'+l.id+'"/> '+l.name+' ('+l.memberCount+')</label>').join('');
+  presetsBody.innerHTML=mailPresets.map(p=>'<div class="subbox"><b>'+p.name+'</b><div style="font-size:12px;color:var(--mut);margin:4px 0 10px">'+p.description+'</div><button class="btn sec" style="height:30px;padding:0 12px" onclick="loadPreset(\''+p.id+'\')">Use Preset</button></div>').join('');
   renderAccPicker();
+  if(mailerPane==='DRAFTS'||mailerPane==='PLANNED'||mailerPane==='SENT')renderFolderMessages(mailerPane);
+}
+function renderFolderMessages(pane){
+  const st=pane==='DRAFTS'?'DRAFT':pane==='PLANNED'?'SCHEDULED':'SENT';
+  folderTitle.textContent=pane==='DRAFTS'?'Saved Drafts':pane==='PLANNED'?'Planned / Scheduled Emails':'Sent Campaigns';
+  const items=emailMessages.filter(m=>m.status===st);
+  folderBody.innerHTML=items.map(m=>'<div class="subbox" style="margin-bottom:8px"><div class="row" style="justify-content:space-between"><div><b>'+(m.subject||'(No subject)')+'</b> <span class="pill">'+m.targetMode+'</span>'+(st==='SENT'?' <span class="pill ok">'+m.sentCount+' sent</span>':'')+(m.scheduledAtUtc?' <span class="pill">'+new Date(m.scheduledAtUtc).toLocaleString()+'</span>':'')+'<div style="font-size:12px;color:var(--mut);margin-top:4px">'+(m.headline||'')+'</div></div><div class="row" style="gap:6px"><button class="btn sec" style="height:30px;padding:0 10px" onclick="loadMessageToCompose(\''+m.id+'\')">Open</button><button class="btn sec" style="height:30px;padding:0 10px" onclick="deleteMailerMsg(\''+m.id+'\')">Del</button></div></div></div>').join('')||'<div style="color:var(--mut);font-size:13px">Empty folder.</div>';
+}
+function loadPreset(id){
+  const p=mailPresets.find(x=>x.id===id); if(!p)return;
+  openMailerPane('COMPOSE',true);
+  mlSubject.value=p.subject; mlBadge.value=p.badgeText; mlAccent.value=p.heroAccent;
+  mlHeadline.value=p.headline; mlSubtitle.value=p.subtitle; mlBody.value=p.bodyText;
+  mlCtaLabel.value=p.ctaLabel; mlCtaUrl.value=p.ctaUrl;
+}
+function loadMessageToCompose(id){
+  const m=emailMessages.find(x=>x.id===id); if(!m)return;
+  openMailerPane('COMPOSE');
+  mlDraftId.value=m.status==='SENT'?'':m.id;
+  composeTitle.textContent=m.status==='SENT'?'Resend / Edit Copy':'Editing '+m.status.toLowerCase();
+  mlMode.value=m.targetMode||'ALL'; toggleMailerMode();
+  selectedAccEmails=new Set((m.accountEmails||[]).map(x=>x.toLowerCase())); renderAccPicker();
+  document.querySelectorAll('input[name="mlList"]').forEach(cb=>{cb.checked=(m.listIds||[]).includes(cb.value);});
+  mlSubject.value=m.subject; mlBadge.value=m.badgeText; mlAccent.value=m.heroAccent;
+  mlHeadline.value=m.headline; mlSubtitle.value=m.subtitle; mlBody.value=m.bodyText;
+  mlCtaLabel.value=m.ctaLabel; mlCtaUrl.value=m.ctaUrl;
+}
+function composeToList(listId){
+  openMailerPane('COMPOSE',true);
+  mlMode.value='LISTS'; toggleMailerMode();
+  document.querySelectorAll('input[name="mlList"]').forEach(cb=>{cb.checked=(cb.value===listId);});
+}
+function toggleAccDropdown(){
+  const hidden=mlAccDrop.classList.toggle('hidden');
+  if(!hidden)mlAccSearch.focus();
 }
 function renderAccPicker(){
   const q=(mlAccSearch.value||'').trim().toLowerCase();
-  const matches=(snap&&snap.accounts?snap.accounts:[]).filter(a=>!selectedAccEmails.has(a.email.toLowerCase())&&(!q||a.email.toLowerCase().includes(q))).slice(0,8);
-  mlAccResults.innerHTML=matches.map(a=>'<button type="button" class="btn sec" style="height:28px;padding:0 10px;font-size:12px" onclick="addAccRecipient(\''+a.email.toLowerCase()+'\')">+ '+a.email+'</button>').join('');
-  mlAccCount.textContent=selectedAccEmails.size;
+  const matches=q?(snap&&snap.accounts?snap.accounts:[]).filter(a=>!selectedAccEmails.has(a.email.toLowerCase())&&a.email.toLowerCase().includes(q)).slice(0,8):[];
+  mlAccResults.innerHTML=q?(matches.map(a=>'<button type="button" class="btn sec" style="height:28px;padding:0 10px;font-size:12px" onclick="addAccRecipient(\''+a.email.toLowerCase()+'\')">+ '+a.email+'</button>').join('')||'<span style="font-size:12px;color:var(--mut)">No account match — press Enter to add as external email.</span>'):'<span style="font-size:12px;color:var(--mut)">Type to search accounts or paste an email &amp; press Enter.</span>';
+  mlAccDropLabel.textContent='Select recipients ('+selectedAccEmails.size+' selected)';
   mlSelectedChips.innerHTML=[...selectedAccEmails].map(e=>'<span class="pill ok" style="cursor:pointer" onclick="removeAccRecipient(\''+e+'\')">'+e+' ✕</span>').join('');
 }
 function addAccRecipient(email){selectedAccEmails.add(email.toLowerCase());mlAccSearch.value='';renderAccPicker();}
@@ -688,13 +847,44 @@ async function delList(id){
   await api('/api/v1/admin/mailing-lists/'+id,{method:'DELETE'});
   loadAll();
 }
-async function sendCampaign(){
-  mlStatus.textContent='Sending...';
+async function deleteMailerMsg(id){
+  await api('/api/v1/admin/mailer/messages/'+id,{method:'DELETE'});
+  loadAll();
+}
+function currentComposePayload(){
   const listIds=[...document.querySelectorAll('input[name="mlList"]:checked')].map(x=>x.value);
-  const accs=[...selectedAccEmails];
-  const r=await api('/api/v1/admin/mailer/send',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({targetMode:mlMode.value,listIds:listIds,accountEmails:accs,subject:mlSubject.value,heroAccent:mlAccent.value,badgeText:mlBadge.value,headline:mlHeadline.value,subtitle:mlSubtitle.value,bodyText:mlBody.value,ctaLabel:mlCtaLabel.value,ctaUrl:mlCtaUrl.value})});
+  return {targetMode:mlMode.value,listIds:listIds,accountEmails:[...selectedAccEmails],subject:mlSubject.value,heroAccent:mlAccent.value,badgeText:mlBadge.value,headline:mlHeadline.value,subtitle:mlSubtitle.value,bodyText:mlBody.value,ctaLabel:mlCtaLabel.value,ctaUrl:mlCtaUrl.value};
+}
+async function saveDraftOrSchedule(status, schedMs){
+  const p=currentComposePayload();
+  const r=await api('/api/v1/admin/mailer/messages',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(Object.assign({},p,{id:mlDraftId.value||null,status:status,scheduledAtUtc:schedMs||null}))});
+  if(r.ok){const d=await r.json(); mlDraftId.value=d.id; mlStatus.textContent=status==='SCHEDULED'?'Scheduled!':'Draft saved.'; loadAll();}
+}
+async function confirmSend(action){
+  mlStatus.textContent='';
+  const p=currentComposePayload();
+  if(!p.subject.trim()||!p.headline.trim()||!p.bodyText.trim()){mlStatus.textContent='Subject, headline, and body are required.';return;}
+  if(action==='SCHEDULED'&&!mlScheduleAt.value){mlStatus.textContent='Pick a date & time to schedule.';return;}
+  pendingSendAction=action;
+  const r=await api('/api/v1/admin/mailer/preview-count',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({targetMode:p.targetMode,listIds:p.listIds,accountEmails:p.accountEmails})});
+  const d=r.ok?await r.json():{recipientCount:0,sampleEmails:[]};
+  csTitle.textContent=action==='SCHEDULED'?'Confirm Scheduled Email':'Confirm Send Email';
+  csConfirmBtn.textContent=action==='SCHEDULED'?'Confirm Schedule':'Confirm & Send';
+  csBody.innerHTML='Recipients: <b style="color:var(--txt)">'+d.recipientCount+'</b>'+(d.sampleEmails.length?' ('+d.sampleEmails.join(', ')+(d.recipientCount>d.sampleEmails.length?', ...':'')+')':'')+'<br/>Subject: <b style="color:var(--txt)">'+p.subject+'</b>'+(action==='SCHEDULED'?'<br/>Scheduled for: <b style="color:var(--txt)">'+new Date(mlScheduleAt.value).toLocaleString()+'</b>':'');
+  confirmSendModal.classList.remove('hidden');
+}
+async function executeConfirmedSend(){
+  closeModal('confirmSendModal');
+  if(pendingSendAction==='SCHEDULED'){
+    await saveDraftOrSchedule('SCHEDULED', new Date(mlScheduleAt.value).getTime());
+    return;
+  }
+  mlStatus.textContent='Sending...';
+  const r=await api('/api/v1/admin/mailer/send',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(currentComposePayload())});
   const d=await r.json().catch(()=>({}));
+  if(r.ok&&mlDraftId.value){await api('/api/v1/admin/mailer/messages/'+mlDraftId.value,{method:'DELETE'}); mlDraftId.value='';}
   mlStatus.textContent=r.ok?('Queued email to '+d.sentCount+' recipient(s)!'):(d.error||'Send failed');
+  if(r.ok)loadAll();
 }
 function closeModal(id){
   if(id==='editModal'&&emAgeTimer){clearInterval(emAgeTimer);emAgeTimer=null;}

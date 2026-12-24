@@ -159,6 +159,73 @@ data class AdminCampaignSendResponse(
 )
 
 @Serializable
+data class StoredEmailMessage(
+    val id: String,
+    var status: String,
+    var targetMode: String = "ALL",
+    var listIds: List<String> = emptyList(),
+    var accountEmails: List<String> = emptyList(),
+    var subject: String,
+    var badgeText: String = "MINTARA UPDATE",
+    var heroAccent: String = "LIME",
+    var headline: String,
+    var subtitle: String = "",
+    var bodyText: String,
+    var ctaLabel: String = "",
+    var ctaUrl: String = "",
+    var scheduledAtUtc: Long? = null,
+    var sentAtUtc: Long? = null,
+    var sentCount: Int = 0,
+    var updatedAtUtc: Long = 0L,
+)
+
+@Serializable
+data class EmailDraftOrScheduleRequest(
+    val id: String? = null,
+    val status: String = "DRAFT",
+    val targetMode: String = "ALL",
+    val listIds: List<String> = emptyList(),
+    val accountEmails: List<String> = emptyList(),
+    val subject: String = "",
+    val badgeText: String = "MINTARA UPDATE",
+    val heroAccent: String = "LIME",
+    val headline: String = "",
+    val subtitle: String = "",
+    val bodyText: String = "",
+    val ctaLabel: String = "",
+    val ctaUrl: String = "",
+    val scheduledAtUtc: Long? = null,
+)
+
+@Serializable
+data class MailPresetDto(
+    val id: String,
+    val name: String,
+    val description: String,
+    val subject: String,
+    val badgeText: String,
+    val heroAccent: String,
+    val headline: String,
+    val subtitle: String,
+    val bodyText: String,
+    val ctaLabel: String,
+    val ctaUrl: String,
+)
+
+@Serializable
+data class CampaignPreviewCountRequest(
+    val targetMode: String = "ALL",
+    val listIds: List<String> = emptyList(),
+    val accountEmails: List<String> = emptyList(),
+)
+
+@Serializable
+data class CampaignPreviewCountResponse(
+    val recipientCount: Int,
+    val sampleEmails: List<String>,
+)
+
+@Serializable
 internal data class PersistedAccountRecord(
     val tenantId: String,
     val email: String,
@@ -263,6 +330,7 @@ internal data class PersistedStoreSnapshot(
     val encryptedBackups: Map<String, EncryptedBackupEnvelope> = emptyMap(),
     val uploadedFiles: List<StoredUploadRecord> = emptyList(),
     val mailingLists: List<StoredMailingList> = emptyList(),
+    val emailMessages: List<StoredEmailMessage> = emptyList(),
 )
 
 @Serializable

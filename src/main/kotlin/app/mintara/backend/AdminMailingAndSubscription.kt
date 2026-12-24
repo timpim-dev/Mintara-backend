@@ -281,7 +281,222 @@ internal fun Route.registerAdminMailingAndCampaignRoutes(
     mailer: TransactionalEmailSender?,
 ) {
     registerMailingListCrudRoutes(store, config)
+    registerMailerInboxRoutes(store, config)
     registerMailerSendRoute(store, config, mailer)
+}
+
+internal fun builtInMailPresets(): List<MailPresetDto> = listOf(
+    MailPresetDto(
+        id = "preset-early-access",
+        name = "Early Access Invite",
+        description = "Invite Android testers to Google Play Closed Alpha",
+        subject = "Invitation: Mintara Closed Early Access (Android)",
+        badgeText = "EARLY ACCESS",
+        heroAccent = "LIME",
+        headline = "You're Invited to Mintara Early Access",
+        subtitle = "A local-first personal finance, budgeting, and commission app for Android",
+        bodyText = "If you received this email, you are invited to join the Mintara Closed Early Access on Google Play.\n\n" +
+            "How early access works:\n" +
+            "1. Open the application form using the button below to join the closed testing track.\n" +
+            "2. Install Mintara from Google Play and keep it installed for 14 days.\n" +
+            "3. After 14 days, you will receive a short feedback form.",
+        ctaLabel = "Apply for Early Access",
+        ctaUrl = "https://heyform.felixx.dev/form/KKzTHGSC",
+    ),
+    MailPresetDto(
+        id = "preset-feedback-14d",
+        name = "14-Day Feedback Form",
+        description = "Follow-up after the 14-day closed testing window",
+        subject = "Mintara Early Access: Share Your Feedback",
+        badgeText = "BETA FEEDBACK",
+        heroAccent = "PLUM",
+        headline = "Thanks for Testing Mintara!",
+        subtitle = "Your 14-day closed testing window is complete — tell us what you think",
+        bodyText = "Thank you for keeping Mintara installed during the closed testing period. " +
+            "Feel free to keep using the app for free!\n\n" +
+            "If you spotted any bugs, UX friction, or have feature ideas, please share them in the short form below.",
+        ctaLabel = "Submit Beta Feedback",
+        ctaUrl = "https://heyform.felixx.dev/",
+    ),
+    MailPresetDto(
+        id = "preset-release-update",
+        name = "New App Release",
+        description = "Announce a new Mintara version & changelog",
+        subject = "Mintara Update Available",
+        badgeText = "NEW UPDATE",
+        heroAccent = "BLUE",
+        headline = "A New Mintara Update Is Live",
+        subtitle = "Improvements, bug fixes, and smoother cloud sync",
+        bodyText = "We just pushed a new update to Mintara with reliability fixes and polish.\n\n" +
+            "Update from Google Play (or GitHub Releases) to get the latest improvements.",
+        ctaLabel = "View on GitHub",
+        ctaUrl = "https://github.com/timpim-dev/Mintara-app/releases",
+    ),
+    MailPresetDto(
+        id = "preset-maintenance",
+        name = "Server Maintenance",
+        description = "Notify users of brief Mintara Cloud maintenance",
+        subject = "Scheduled Mintara Cloud Maintenance",
+        badgeText = "MAINTENANCE",
+        heroAccent = "RUST",
+        headline = "Brief Cloud Maintenance Window",
+        subtitle = "Your local device data remains 100% available offline",
+        bodyText = "Mintara Cloud will undergo brief scheduled maintenance. Local app usage on your phone is " +
+            "completely unaffected, and encrypted backups will sync automatically once maintenance completes.",
+        ctaLabel = "",
+        ctaUrl = "",
+    ),
+)
+
+internal fun TenantIsolatedStore.processScheduledEmails(
+    mailer: TransactionalEmailSender?,
+    assetBaseUrl: String,
+    nowUtc: Long = System.currentTimeMillis(),
+): Int {
+    if (mailer == null) return 0
+    var sent = 0
+    var dirty = false
+    emailMessagesById.values.filter {
+        it.status == "SCHEDULED" && it.scheduledAtUtc != null && it.scheduledAtUtc!! <= nowUtc
+    }.forEach { msg ->
+        val recipients = resolveCampaignRecipients(
+            AdminCampaignSendRequest(
+                targetMode = msg.targetMode,
+                listIds = msg.listIds,
+                accountEmails = msg.accountEmails,
+                subject = msg.subject,
+                headline = msg.headline,
+                bodyText = msg.bodyText,
+            ),
+        )
+        if (recipients.isNotEmpty()) {
+            dispatchCampaignEmails(mailer, assetBaseUrl, msg, recipients, async = false)
+        }
+        msg.status = "SENT"
+        msg.sentAtUtc = nowUtc
+        msg.sentCount = recipients.size
+        msg.updatedAtUtc = nowUtc
+        dirty = true
+        sent++
+    }
+    if (dirty) persistState()
+    return sent
+}
+
+private fun dispatchCampaignEmails(
+    mailer: TransactionalEmailSender,
+    assetBaseUrl: String,
+    msg: StoredEmailMessage,
+    recipients: List<String>,
+    async: Boolean = true,
+) {
+    val html = MintaraBrandedEmailTemplates.renderCampaignEmailHtml(
+        badgeText = msg.badgeText,
+        heroTitle = msg.headline,
+        heroSubtitle = msg.subtitle,
+        bodyText = msg.bodyText,
+        ctaLabel = msg.ctaLabel,
+        ctaUrl = msg.ctaUrl,
+        heroAccent = msg.heroAccent,
+        listNote = "Mintara Cloud (${msg.targetMode.lowercase()})",
+        assetBaseUrl = assetBaseUrl,
+    )
+    val text = buildString {
+        appendLine(msg.headline)
+        if (msg.subtitle.isNotBlank()) appendLine(msg.subtitle)
+        appendLine()
+        appendLine(msg.bodyText)
+        if (msg.ctaLabel.isNotBlank() && msg.ctaUrl.isNotBlank()) {
+            appendLine()
+            appendLine("${msg.ctaLabel}: ${msg.ctaUrl}")
+        }
+    }
+    val task = Runnable {
+        recipients.forEach { email ->
+            runCatching { mailer.sendEmail(email, msg.subject.trim(), text, html) }
+        }
+    }
+    if (async) CompletableFuture.runAsync(task) else task.run()
+}
+
+private fun Route.registerMailerInboxRoutes(
+    store: TenantIsolatedStore,
+    config: BackendConfig,
+) {
+    get("/api/v1/admin/mailer/presets") {
+        if (!isAdminAuthenticated(call, config, store)) {
+            return@get call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "Admin session required"))
+        }
+        call.respond(HttpStatusCode.OK, builtInMailPresets())
+    }
+
+    get("/api/v1/admin/mailer/messages") {
+        if (!isAdminAuthenticated(call, config, store)) {
+            return@get call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "Admin session required"))
+        }
+        val list = store.emailMessagesById.values.sortedByDescending { it.updatedAtUtc }
+        call.respond(HttpStatusCode.OK, list)
+    }
+
+    post("/api/v1/admin/mailer/messages") {
+        if (!isAdminAuthenticated(call, config, store)) {
+            return@post call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "Admin session required"))
+        }
+        val req = call.receive<EmailDraftOrScheduleRequest>()
+        val status = if (req.status.uppercase() == "SCHEDULED" && req.scheduledAtUtc != null) "SCHEDULED" else "DRAFT"
+        val id = req.id?.takeIf { it.isNotBlank() } ?: "msg-${BackendIdGenerator.newUuid().take(8)}"
+        val now = System.currentTimeMillis()
+        val stored = StoredEmailMessage(
+            id = id,
+            status = status,
+            targetMode = req.targetMode,
+            listIds = req.listIds,
+            accountEmails = req.accountEmails,
+            subject = req.subject,
+            badgeText = req.badgeText,
+            heroAccent = req.heroAccent,
+            headline = req.headline,
+            subtitle = req.subtitle,
+            bodyText = req.bodyText,
+            ctaLabel = req.ctaLabel,
+            ctaUrl = req.ctaUrl,
+            scheduledAtUtc = if (status == "SCHEDULED") req.scheduledAtUtc else null,
+            updatedAtUtc = now,
+        )
+        store.emailMessagesById[id] = stored
+        store.persistState()
+        call.respond(HttpStatusCode.OK, stored)
+    }
+
+    delete("/api/v1/admin/mailer/messages/{id}") {
+        if (!isAdminAuthenticated(call, config, store)) {
+            return@delete call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "Admin session required"))
+        }
+        val id = call.parameters["id"].orEmpty()
+        if (store.emailMessagesById.remove(id) == null) {
+            return@delete call.respond(HttpStatusCode.NotFound, mapOf("error" to "Message not found"))
+        }
+        store.persistState()
+        call.respond(HttpStatusCode.NoContent)
+    }
+
+    post("/api/v1/admin/mailer/preview-count") {
+        if (!isAdminAuthenticated(call, config, store)) {
+            return@post call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "Admin session required"))
+        }
+        val req = call.receive<CampaignPreviewCountRequest>()
+        val resolved = store.resolveCampaignRecipients(
+            AdminCampaignSendRequest(
+                targetMode = req.targetMode,
+                listIds = req.listIds,
+                accountEmails = req.accountEmails,
+                subject = "preview",
+                headline = "preview",
+                bodyText = "preview",
+            ),
+        )
+        call.respond(HttpStatusCode.OK, CampaignPreviewCountResponse(resolved.size, resolved.take(5)))
+    }
 }
 
 private fun Route.registerMailingListCrudRoutes(
@@ -352,32 +567,28 @@ private fun Route.registerMailerSendRoute(
             return@post call.respond(HttpStatusCode.ServiceUnavailable, mapOf("error" to "SMTP is not configured on this server"))
         }
         val assetBase = "https://${config.adminDomain}"
-        val html = MintaraBrandedEmailTemplates.renderCampaignEmailHtml(
+        val now = System.currentTimeMillis()
+        val msg = StoredEmailMessage(
+            id = "msg-${BackendIdGenerator.newUuid().take(8)}",
+            status = "SENT",
+            targetMode = req.targetMode,
+            listIds = req.listIds,
+            accountEmails = req.accountEmails,
+            subject = req.subject.trim(),
             badgeText = req.badgeText,
-            heroTitle = req.headline,
-            heroSubtitle = req.subtitle,
+            heroAccent = req.heroAccent,
+            headline = req.headline,
+            subtitle = req.subtitle,
             bodyText = req.bodyText,
             ctaLabel = req.ctaLabel,
             ctaUrl = req.ctaUrl,
-            heroAccent = req.heroAccent,
-            listNote = "Mintara Cloud (${req.targetMode.lowercase()})",
-            assetBaseUrl = assetBase,
+            sentAtUtc = now,
+            sentCount = recipients.size,
+            updatedAtUtc = now,
         )
-        val text = buildString {
-            appendLine(req.headline)
-            if (req.subtitle.isNotBlank()) appendLine(req.subtitle)
-            appendLine()
-            appendLine(req.bodyText)
-            if (req.ctaLabel.isNotBlank() && req.ctaUrl.isNotBlank()) {
-                appendLine()
-                appendLine("${req.ctaLabel}: ${req.ctaUrl}")
-            }
-        }
-        CompletableFuture.runAsync {
-            recipients.forEach { email ->
-                runCatching { mailer.sendEmail(email, req.subject.trim(), text, html) }
-            }
-        }
+        store.emailMessagesById[msg.id] = msg
+        store.persistState()
+        dispatchCampaignEmails(mailer, assetBase, msg, recipients, async = true)
         call.respond(HttpStatusCode.OK, AdminCampaignSendResponse(sentCount = recipients.size, recipientEmails = recipients))
     }
 }

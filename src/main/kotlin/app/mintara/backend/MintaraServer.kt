@@ -237,6 +237,7 @@ class TenantIsolatedStore internal constructor(
     internal val webChatBySubmission = ConcurrentHashMap<String, MutableList<StoredWebChatMessage>>()
     internal val uploadedFilesById = ConcurrentHashMap<String, StoredUploadRecord>()
     internal val mailingListsById = ConcurrentHashMap<String, StoredMailingList>()
+    internal val emailMessagesById = ConcurrentHashMap<String, StoredEmailMessage>()
 
     init {
         persistenceBackend?.load()?.let { snap ->
@@ -275,6 +276,7 @@ class TenantIsolatedStore internal constructor(
             encryptedBackupsByTenant.putAll(snap.encryptedBackups)
             snap.uploadedFiles.forEach { up -> uploadedFilesById[up.id] = up }
             snap.mailingLists.forEach { list -> mailingListsById[list.id] = list }
+            snap.emailMessages.forEach { msg -> emailMessagesById[msg.id] = msg }
             runRetentionCleanup(now)
         }
     }
@@ -302,6 +304,7 @@ class TenantIsolatedStore internal constructor(
                 encryptedBackups = encryptedBackupsByTenant.toMap(),
                 uploadedFiles = uploadedFilesById.values.toList(),
                 mailingLists = mailingListsById.values.toList(),
+                emailMessages = emailMessagesById.values.toList(),
             ),
         )
     }
@@ -1261,6 +1264,22 @@ fun main(args: Array<String>) {
         1L,
         1L,
         TimeUnit.HOURS,
+    )
+    val mailScheduler = Executors.newSingleThreadScheduledExecutor { r ->
+        Thread(r, "mintara-mail-scheduler").apply { isDaemon = true }
+    }
+    mailScheduler.scheduleAtFixedRate(
+        {
+            runCatching {
+                persistentStore.processScheduledEmails(
+                    mailer = config.smtpConfig?.let { SmtpEmailOtpSender(it) },
+                    assetBaseUrl = "https://${config.adminDomain}",
+                )
+            }
+        },
+        1L,
+        1L,
+        TimeUnit.MINUTES,
     )
     embeddedServer(Netty, port = config.port) {
         configureMintaraBackend(config = config, store = persistentStore)
