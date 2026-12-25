@@ -97,7 +97,9 @@ let lastCount = -1;
 
 function fmtMoney(minor, curr){
   if(!minor || minor <= 0) return 'Quote Pending';
-  return (minor / 100).toFixed(2) + ' ' + curr;
+  const u = (curr || 'USD').toUpperCase();
+  if(['JPY','KRW','VND','CLP','ISK'].includes(u)) return minor + ' ' + u;
+  return (minor / 100).toFixed(2) + ' ' + u;
 }
 
 function renderWavyBar(pct){

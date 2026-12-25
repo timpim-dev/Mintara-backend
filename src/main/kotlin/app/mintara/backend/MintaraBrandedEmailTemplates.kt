@@ -279,8 +279,15 @@ internal object MintaraBrandedEmailTemplates {
     """.trimIndent()
     }
 
-    internal fun formatMinorMoney(minor: Long, currency: String): String =
-        if (minor <= 0L) "Open Quote" else "%.2f %s".format(minor / 100.0, currency.uppercase())
+    internal fun formatMinorMoney(minor: Long, currency: String): String {
+        if (minor <= 0L) return "Open Quote"
+        val upper = currency.uppercase()
+        return if (upper in setOf("JPY", "KRW", "VND", "CLP", "ISK")) {
+            "$minor $upper"
+        } else {
+            "%.2f %s".format(minor / 100.0, upper)
+        }
+    }
 
     private fun esc(s: String): String = s
         .replace("&", "&amp;")
